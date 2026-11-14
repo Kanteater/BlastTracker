@@ -41,6 +41,7 @@ public:
 
     void paint (juce::Graphics&) override;
     void resized() override;
+    bool keyPressed (const juce::KeyPress&) override;   // F5-F8 transport, from either view
 
 private:
     PIGTrackerAudioProcessor& proc;

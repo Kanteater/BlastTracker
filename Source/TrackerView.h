@@ -24,6 +24,9 @@ public:
     bool follow = true;
     std::function<void()> onSettingsChanged;   // octave changed from the keyboard
 
+    int getCursorRow() const { return cursorRow; }
+    void cursorToTop()       { cursorRow = 0; lastPlayRow = -2; repaint(); }
+
     //==========================================================================
     void paint (juce::Graphics& g) override
     {

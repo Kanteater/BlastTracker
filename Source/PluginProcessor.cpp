@@ -256,6 +256,7 @@ void PIGTrackerAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
     }
     else if (pPlay->load() > 0.5f)
     {
+        if (const double s = pendingStartBeat.exchange (-1.0); s >= 0.0) freeBeats = s;
         running = true;
         startBeat = freeBeats;
         freeBeats += n * bpm / 60.0 / sr;
@@ -354,6 +355,57 @@ void PIGTrackerAudioProcessor::previewNote (int laneIndex, int note, int vol)
     const juce::SpinLock::ScopedLockType sl (lock);
     if (numPreviews < (int) previews.size())
         previews[(size_t) numPreviews++] = { laneIndex, note, vol };
+}
+
+void PIGTrackerAudioProcessor::startFreeAt (double beat, bool songMode)
+{
+    auto set = [this] (const char* id, float v)
+    {
+        if (auto* prm = params.getParameter (id)) prm->setValueNotifyingHost (prm->convertTo0to1 (v));
+    };
+    if (pSync->load() > 0.5f)
+    {
+        set ("bpm", (float) shownBpm.load());   // carry on at the host's tempo
+        set ("sync", 0.0f);
+    }
+    set ("songMode", songMode ? 1.0f : 0.0f);
+    pendingStartBeat = beat;                  // picked up by the audio thread with the play flag
+    set ("play", 1.0f);
+}
+
+void PIGTrackerAudioProcessor::playSongFromTop()
+{
+    startFreeAt (0.0, true);
+}
+
+void PIGTrackerAudioProcessor::playPatternFrom (int row)
+{
+    const auto& p = pattern();
+    startFreeAt (juce::jlimit (0, p.rows - 1, row) / (double) p.rowsPerBeat, false);
+}
+
+void PIGTrackerAudioProcessor::playFromRow (int row)
+{
+    if (pSongMode->load() < 0.5f) { playPatternFrom (row); return; }
+
+    // Find where the edit pattern sits in the order list (first place it appears).
+    double beat = 0.0;
+    for (int o : songData.order)
+    {
+        if (songData.clampPattern (o) == editPattern)
+        {
+            const auto& p = pattern();
+            startFreeAt (beat + juce::jlimit (0, p.rows - 1, row) / (double) p.rowsPerBeat, true);
+            return;
+        }
+        beat += songData.patterns[(size_t) songData.clampPattern (o)].lengthInBeats();
+    }
+    playPatternFrom (row);   // not in the order list: just loop it
+}
+
+void PIGTrackerAudioProcessor::stopPlayback()
+{
+    if (auto* prm = params.getParameter ("play")) prm->setValueNotifyingHost (0.0f);
 }
 
 void PIGTrackerAudioProcessor::setRowsPerBeat (int rpb)

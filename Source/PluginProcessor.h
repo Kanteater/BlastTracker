@@ -65,6 +65,13 @@ public:
 
     void previewNote (int lane, int note, int vol);   // audition a note typed in the tracker
 
+    // Transport keys (IT's F5-F8). A plugin can't move the host's playhead, so
+    // these switch to our own clock (Sync off) at the host's current tempo.
+    void playSongFromTop();
+    void playPatternFrom (int row);   // loops the edit pattern from this row
+    void playFromRow (int row);       // song mode: from this row of the edit pattern's place in the order list
+    void stopPlayback();
+
     bool loadLaneSample (int lane, const juce::File& file);   // false if it couldn't be read
     void useBuiltInSound (int lane, int sound);
     juce::String loadKitFolder (const juce::File& folder);   // returns a short report
@@ -109,6 +116,8 @@ private:
 
     // Transport
     double freeBeats = 0.0;
+    std::atomic<double> pendingStartBeat { -1.0 };   // set by the transport keys
+    void startFreeAt (double beat, bool songMode);
     double lastEndBeat = -1.0e9;
     double lastTickBeat = -1.0e9;
 

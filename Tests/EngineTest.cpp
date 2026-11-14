@@ -194,6 +194,28 @@ int main()
         ok = ok && s.pattern().at (4, 0).hasHit();
         check (ok, "insert/delete row shifts only that channel");
 
+        // Transport keys: play from row 8 of a 16-row pattern (hits on rows 8 and 12).
+        {
+            s.loadLaneSample (0, wav);
+            clearAll (s); hit (8); hit (12);
+            s.params.getParameter ("sync")->setValueNotifyingHost (1.0f);
+            s.params.getParameter ("songMode")->setValueNotifyingHost (0.0f);
+            s.playPatternFrom (8);
+            const bool syncOff = s.params.getRawParameterValue ("sync")->load() < 0.5f;
+            juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer m; std::vector<int> on; int done = 0;
+            for (int i = 0; i < 100; ++i)
+            {
+                s.processBlock (b, m);
+                for (int k = 0; k < 512; ++k) if (std::abs (b.getSample (0, k)) > 0.01f) on.push_back (done + k);
+                done += 512;
+            }
+            // pattern 0 is 16 rows = 4 beats at 120 BPM; row 8 starts at 0, row 12 at 24000, loop row 8 again at 96000
+            check (syncOff && on.size() >= 2 && on[0] == 0 && on[1] == 24000, "F7-style play from row 8 starts there, sync off");
+            s.stopPlayback();
+            s.processBlock (b, m);
+            check (s.playRow.load() == -1, "stop key stops playback");
+        }
+
         // State keeps patterns, order list and the edited pattern
         juce::MemoryBlock mb2; s.getStateInformation (mb2);
         PIGTrackerAudioProcessor t; t.setStateInformation (mb2.getData(), (int) mb2.getSize());

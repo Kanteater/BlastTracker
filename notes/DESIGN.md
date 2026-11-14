@@ -95,7 +95,11 @@ rename is one edit plus renaming the .jucer file.
 2. Tracker view with the same colours; song order list editing. (done:
    Schism keys — piano keys Z/S/X… and Q/2/W…, octave `/` `*`, `1` cut,
    `` ` `` off, `.` clear, Ins/Del or Cmd+I/Cmd+Backspace insert/delete row,
-   digits for instrument/volume, letter + hex for effects. In REAPER, turn on
+   digits for instrument/volume, letter + hex for effects. Transport keys
+   in both views: F5 play song, F6 play pattern, F7 play from the cursor
+   row (step view: first bar on screen), F8 stop and go back to the top.
+   A plugin can't move the host's playhead, so F5-F7 switch Sync off and
+   carry on at the host's tempo. In REAPER, turn on
    "Send all keyboard input to plug-in" in the FX window's menu.)
 3. MIDI out, multi-out, pattern switching by MIDI note, swing/humanize,
    count-in, .it/MIDI import.

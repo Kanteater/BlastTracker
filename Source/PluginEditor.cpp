@@ -286,6 +286,7 @@ PIGTrackerAudioProcessorEditor::PIGTrackerAudioProcessorEditor (PIGTrackerAudioP
     refreshEntrySettings();
     seenVersion = proc.songVersion.load();
 
+    setWantsKeyboardFocus (true);   // so F5-F8 work in the step view too
     setResizable (true, true);
     setResizeLimits (980, 420, 2600, 1400);
     setSize (1180, 540);
@@ -296,6 +297,27 @@ PIGTrackerAudioProcessorEditor::PIGTrackerAudioProcessorEditor (PIGTrackerAudioP
 PIGTrackerAudioProcessorEditor::~PIGTrackerAudioProcessorEditor()
 {
     setLookAndFeel (nullptr);
+}
+
+// IT transport keys. Unhandled keys from the tracker view and order list end up here too.
+bool PIGTrackerAudioProcessorEditor::keyPressed (const juce::KeyPress& key)
+{
+    const int code = key.getKeyCode();
+    const bool tracker = proc.viewMode == 1;
+    const int here = tracker ? trackerView.getCursorRow()
+                             : stepView.getPage() * stepView.rowsPerPage();   // first row on screen
+
+    if (code == juce::KeyPress::F5Key) { proc.playSongFromTop(); return true; }
+    if (code == juce::KeyPress::F6Key) { proc.playPatternFrom (0); return true; }
+    if (code == juce::KeyPress::F7Key) { proc.playFromRow (here); return true; }
+    if (code == juce::KeyPress::F8Key)
+    {
+        proc.stopPlayback();
+        trackerView.cursorToTop();
+        stepView.setPage (0);
+        return true;
+    }
+    return false;
 }
 
 void PIGTrackerAudioProcessorEditor::setViewMode (int mode)
