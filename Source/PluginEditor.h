@@ -1,0 +1,75 @@
+#pragma once
+
+#include <JuceHeader.h>
+#include "PluginProcessor.h"
+#include "StepView.h"
+
+// Left-hand strip for one lane: colour, sample name (click to load), volume, pan, velocity.
+class LaneStrip : public juce::Component, public juce::FileDragAndDropTarget
+{
+public:
+    LaneStrip (PIGTrackerAudioProcessor& p, int laneIndex);
+
+    void paint (juce::Graphics&) override;
+    void resized() override;
+    void refresh();
+
+    bool isInterestedInFileDrag (const juce::StringArray& files) override;
+    void filesDropped (const juce::StringArray& files, int, int) override;
+
+private:
+    PIGTrackerAudioProcessor& proc;
+    const int lane;
+    juce::TextButton nameButton;
+    juce::Slider vol, pan, vel;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> volA, panA, velA;
+    std::unique_ptr<juce::FileChooser> chooser;
+    bool dropHover = false;
+
+    void showMenu();
+    void fileDragEnter (const juce::StringArray&, int, int) override { dropHover = true; repaint(); }
+    void fileDragExit (const juce::StringArray&) override { dropHover = false; repaint(); }
+};
+
+class PIGTrackerAudioProcessorEditor : public juce::AudioProcessorEditor, private juce::Timer
+{
+public:
+    explicit PIGTrackerAudioProcessorEditor (PIGTrackerAudioProcessor&);
+    ~PIGTrackerAudioProcessorEditor() override;
+
+    void paint (juce::Graphics&) override;
+    void resized() override;
+
+private:
+    PIGTrackerAudioProcessor& proc;
+    juce::LookAndFeel_V4 lnf;
+
+    juce::TextButton playButton { "Play" };
+    juce::ToggleButton syncButton { "Sync to host" };
+    juce::Slider bpmSlider;
+    juce::Slider masterSlider;
+    juce::Label bpmLabel, posLabel, statusLabel;
+    // Attachments must be declared after the controls they attach to (destroyed first).
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> playA, syncA;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> bpmA, masterA;
+
+    juce::Slider rpbSlider, bpbSlider, lenSlider;
+    juce::Label rpbLabel { {}, "Rows/beat" }, bpbLabel { {}, "Beats/bar" }, lenLabel { {}, "Length" };
+    juce::TextButton prevPage { "<" }, nextPage { ">" };
+    juce::Label pageLabel;
+    juce::ToggleButton followButton { "Follow" };
+    juce::ComboBox zoomBox;
+    juce::TextButton kitButton { "Load kit folder..." };
+    std::unique_ptr<juce::FileChooser> chooser;
+
+    StepView stepView;
+    juce::OwnedArray<LaneStrip> strips;
+
+    juce::uint32 seenVersion = 0;
+
+    void timerCallback() override;
+    void refreshPatternControls();
+    void updatePageLabel();
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PIGTrackerAudioProcessorEditor)
+};

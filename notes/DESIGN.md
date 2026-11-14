@@ -1,0 +1,95 @@
+# PIGTracker design
+
+A JUCE drum-machine plugin (VST3 + AU, macOS) for practising, developing and
+composing alongside GuitarPIG. "PIGTracker" is a working name: it lives in
+`PIGTracker.jucer` (`name=`) and the code only uses `JucePlugin_Name`, so a
+rename is one edit plus renaming the .jucer file.
+
+## Core idea: one pattern, two views
+
+- There is one pattern model, shown two ways: a **step sequencer** (Phase 1) and
+  an **Impulse Tracker-style tracker view** (Phase 2).
+- **One step column = one tracker row.** So "rows per beat" directly sets the
+  grid density: 4 = 16ths, 8 = 32nds, 3 or 6 = triplets.
+- The model is **.it-compatible from day one** so patterns map 1:1 to .it
+  patterns (import/export in Phase 3).
+
+## Pattern model (Source/Pattern.h)
+
+- Pattern: N rows (1–200, default 64), rows per beat (IT minor highlight,
+  default 4), beats per bar (rows per bar = IT major highlight, default 16).
+- One channel per lane (max 16 in the model; IT allows 64).
+- Cell = note, instrument (sample), volume column (0–64), effect + parameter,
+  stored the IT way (effect letters A=1 … Z=26).
+- A "hit" is a cell with a note. Phase 1 writes note C-5 and instrument =
+  lane number.
+- Supported effects now: `SDx` note delay (x ticks), `Qxy` retrigger every y
+  ticks with IT's volume-change table for x. 6 ticks per row ("speed") by
+  default.
+- Song: list of patterns plus an **order list** (Phase 1 only plays the first
+  order entry, looping).
+
+## Timing
+
+- Musical BPM is the master. Row length = 60 / (BPM × rowsPerBeat) seconds,
+  tick = row / speed.
+- IT's own tempo assumes 4 rows per beat at speed 6. For .it export use
+  `IT tempo = BPM × rowsPerBeat × speed / 24`.
+- Sync ON: position comes from the host PPQ every block (stateless, so loops
+  and jumps just work), sample-accurate to the tick. Sync OFF: own BPM and
+  play button, runs whenever the host processes audio.
+- Changing rows per beat re-quantizes: each hit keeps its musical time; the
+  nearest tick becomes row + `SDx` delay. Repeated changes are computed from
+  the pattern as it was before the first change, so 4 → 3 → 4 is lossless
+  (until you edit a cell).
+
+- Known limits (Phase 1): a retriggered cell can't also hold a note delay
+  (one effect column), so it snaps to the nearest row when re-quantized; its
+  retrigger rate is scaled to stay the same in real time, but retriggers that
+  no longer fit inside the (shorter) row are cut. IT continues a retrigger
+  with Q on following rows that have no note; add that (needed for .it import
+  anyway) in Phase 2.
+- Test: `Tests/run_engine_test.sh` (after building "PIGTracker - Shared Code"
+  Debug) drives the real processor with a fake host clock and an impulse
+  sample and checks every hit lands on the exact sample frame.
+
+## Colours (Source/Colours.h), shared by both views
+
+- Bar-start rows/columns: brown `#5a3f36`. Beat-start: dark grey `#34302c`.
+  Other rows: black. (IT major/minor highlight.)
+- Each lane has its own colour, which becomes its tracker channel colour in
+  Phase 2.
+- Step cells: fill height = volume; note delay = cell filled from the delay
+  point with a small marker; retrigger = stripes at each retrigger tick.
+
+## Sound
+
+- Samples first: one sample per lane, per-lane volume, pan, velocity
+  sensitivity for MIDI input (0 = always full, 1 = velocity²), choke groups
+  (hats). Step/tracker hits use the volume column directly (linear, like IT).
+- A synthesized built-in kit is the default, because no drum samples were
+  found under `~/Music/Instrument Samples` (only the viola-da-gamba set).
+  Lanes can load any WAV/AIFF/FLAC; "Load kit folder" maps files by name.
+- MIDI in triggers lanes (GM drum notes by default: 36 kick, 38 snare,
+  39 clap, 42 closed hat, 46 open hat, 45 low tom, 50 high tom, 49 crash).
+
+## Bus layout plan
+
+- Now: no audio input, one stereo main output, MIDI in. MIDI out is already
+  declared (produces nothing yet) so the plugin's identity won't change when
+  Phase 3 adds it.
+- Phase 3 multi-out: add extra stereo output buses, disabled by default, one
+  per lane, with a per-lane output selector.
+
+## Phases
+
+1. Engine, sync, .it-shaped pattern model, step view, state save. (this)
+2. Tracker view with the same colours; song order list editing.
+3. MIDI out, multi-out, pattern switching by MIDI note, swing/humanize,
+   count-in, .it/MIDI import.
+
+## Build notes
+
+- `~/dev/JUCE/Projucer.app/Contents/MacOS/Projucer --resave PIGTracker.jucer`
+  regenerates `Builds/` and `JuceLibraryCode/` (both git-ignored).
+- Build from `Builds/MacOSX` with `-derivedDataPath "$PWD/DerivedData"`.
