@@ -75,7 +75,7 @@ public:
             if ((proc.trackerColumns & 2) != 0)
                 for (int l = 1; l < lanes; l += 2)
                 {
-                    g.setColour (juce::Colours::white.withAlpha (0.09f));
+                    g.setColour (juce::Colours::white.withAlpha (0.065f));
                     g.fillRect (juce::Rectangle<float> (chanX (l) - 0.5f * cw, y, 14.0f * cw, (float) rowH));
                 }
 
