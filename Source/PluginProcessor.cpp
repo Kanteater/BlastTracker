@@ -615,6 +615,7 @@ void PIGTrackerAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
     root.setProperty ("viewMode", viewMode, nullptr);
     root.setProperty ("octave", octave, nullptr);
     root.setProperty ("editStep", editStep, nullptr);
+    root.setProperty ("trackerColumns", trackerColumns, nullptr);
     root.setProperty ("editPattern", editPattern, nullptr);
     root.appendChild (params.copyState(), nullptr);
     root.appendChild (songData.toValueTree(), nullptr);
@@ -652,6 +653,7 @@ void PIGTrackerAudioProcessor::setStateInformation (const void* data, int sizeIn
     viewMode    = juce::jlimit (0, 1, (int) root.getProperty ("viewMode", 0));
     octave      = juce::jlimit (0, 9, (int) root.getProperty ("octave", 5));
     editStep    = juce::jlimit (0, 16, (int) root.getProperty ("editStep", 1));
+    trackerColumns = juce::jlimit (0, 3, (int) root.getProperty ("trackerColumns", 3));
 
     if (auto p = root.getChildWithName (params.state.getType()); p.isValid())
         params.replaceState (p.createCopy());

@@ -71,8 +71,28 @@ public:
             g.drawText (juce::String (row).paddedLeft ('0', 3), juce::Rectangle<float> (0.0f, y, 3.0f * cw, (float) rowH),
                         juce::Justification::centredLeft, false);
 
+            // Spreadsheet-style: every other channel slightly lighter.
+            if ((proc.trackerColumns & 2) != 0)
+                for (int l = 1; l < lanes; l += 2)
+                {
+                    g.setColour (juce::Colours::white.withAlpha (0.045f));
+                    g.fillRect (juce::Rectangle<float> (chanX (l) - 0.5f * cw, y, 14.0f * cw, (float) rowH));
+                }
+
             for (int l = 0; l < lanes; ++l)
                 drawCell (g, pat.at (row, l), l, chanX (l), y, row == cursorRow && l == cursorLane);
+        }
+
+        // Thin dividers in the gap between channels (and after the row numbers).
+        if ((proc.trackerColumns & 1) != 0)
+        {
+            g.setColour (juce::Colour (0xff5a524a).withAlpha (0.55f));
+            const float bottom = (float) juce::jmin (getHeight(), headerH + juce::jmin (visible, pat.rows - top) * rowH);
+            for (int l = 0; l <= lanes; ++l)
+            {
+                const float x = std::round (chanX (l) - 0.5f * cw);
+                g.fillRect (juce::Rectangle<float> (x, (float) headerH, 1.0f, bottom - (float) headerH));
+            }
         }
 
         if (! hasKeyboardFocus (true))
@@ -194,6 +214,7 @@ public:
     {
         grabKeyboardFocus();
         layout();
+        if (e.mods.isPopupMenu()) { showStyleMenu(); return; }
         if (e.position.y < headerH) return;
         const int row = topRow() + (int) ((e.position.y - headerH) / rowH);
         if (row >= proc.pattern().rows) return;
@@ -216,6 +237,21 @@ public:
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& w) override
     {
         if (std::abs (w.deltaY) > 0.0f) moveRow (w.deltaY < 0 ? 3 : -3);
+    }
+
+    void showStyleMenu()
+    {
+        juce::PopupMenu m;
+        m.addSectionHeader ("Channel separation");
+        const char* names[] = { "None", "Dividers", "Stripes", "Both" };
+        for (int i = 0; i < 4; ++i) m.addItem (i + 1, names[i], true, proc.trackerColumns == i);
+        juce::Component::SafePointer<TrackerView> safe (this);
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withMousePosition(), [safe] (int id)
+        {
+            if (safe == nullptr || id == 0) return;
+            safe->proc.trackerColumns = id - 1;
+            safe->repaint();
+        });
     }
 
     void focusGained (FocusChangeType) override { repaint(); }

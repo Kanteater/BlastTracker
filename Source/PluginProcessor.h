@@ -83,6 +83,7 @@ public:
     int viewMode = 0;      // 0 = step view, 1 = tracker view
     int octave = 5;        // tracker note entry octave (5: Z = C-5 = the sample's own pitch)
     int editStep = 1;      // rows the tracker cursor moves after entering something
+    int trackerColumns = 3; // channel separation in the tracker: 0 none, 1 dividers, 2 stripes, 3 both
 
     // Shown by the editor.
     std::atomic<int>    playRow     { -1 };    // current row, -1 when stopped
