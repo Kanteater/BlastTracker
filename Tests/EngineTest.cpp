@@ -260,6 +260,16 @@ int main()
             juce::PNGImageFormat().writeImageToStream (img, fos);
             std::cout << "      editor snapshot: " << png.getFullPathName() << std::endl;
         };
+        // F8: first press stops, second press (stopped) does not restart.
+        {
+            d.params.getParameter ("sync")->setValueNotifyingHost (0.0f);
+            d.params.getParameter ("play")->setValueNotifyingHost (1.0f);
+            std::unique_ptr<juce::AudioProcessorEditor> ed (d.createEditor());
+            ed->keyPressed (juce::KeyPress (juce::KeyPress::F8Key));
+            const bool stopped = d.params.getRawParameterValue ("play")->load() < 0.5f;
+            ed->keyPressed (juce::KeyPress (juce::KeyPress::F8Key));
+            check (stopped && d.params.getRawParameterValue ("play")->load() < 0.5f, "F8 stops; F8 again stays stopped");
+        }
         snapshot (0, "pig_editor.png");
         snapshot (1, "pig_tracker.png");
         std::unique_ptr<juce::AudioProcessorEditor> ed;

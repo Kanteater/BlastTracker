@@ -97,7 +97,8 @@ rename is one edit plus renaming the .jucer file.
    `` ` `` off, `.` clear, Ins/Del or Cmd+I/Cmd+Backspace insert/delete row,
    digits for instrument/volume, letter + hex for effects. Transport keys
    in both views: F5 play song, F6 play pattern, F7 play from the cursor
-   row (step view: first bar on screen), F8 stop and go back to the top.
+   row (step view: first bar on screen), F8 stop where you are (press again to go back to
+   the top).
    A plugin can't move the host's playhead, so F5-F7 switch Sync off and
    carry on at the host's tempo. In REAPER, turn on
    "Send all keyboard input to plug-in" in the FX window's menu.)

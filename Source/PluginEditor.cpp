@@ -312,9 +312,17 @@ bool PIGTrackerAudioProcessorEditor::keyPressed (const juce::KeyPress& key)
     if (code == juce::KeyPress::F7Key) { proc.playFromRow (here); return true; }
     if (code == juce::KeyPress::F8Key)
     {
-        proc.stopPlayback();
-        trackerView.cursorToTop();
-        stepView.setPage (0);
+        // Like IT: first press stops where you are (the cursor stays on the last
+        // row played, so F7 carries on from there); pressing it again goes to the top.
+        const bool playing = proc.params.getRawParameterValue ("play")->load() > 0.5f
+                          && proc.params.getRawParameterValue ("sync")->load() < 0.5f;
+        if (playing)
+            proc.stopPlayback();
+        else
+        {
+            trackerView.cursorToTop();
+            stepView.setPage (0);
+        }
         return true;
     }
     return false;
