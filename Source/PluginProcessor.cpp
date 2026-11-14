@@ -55,6 +55,10 @@ PIGTrackerAudioProcessor::PIGTrackerAudioProcessor()
     pSongMode = params.getRawParameterValue ("songMode");
 
     makeDefaultSong();
+
+    // The standalone app has no host to follow, so start on our own clock.
+    if (wrapperType == wrapperType_Standalone)
+        if (auto* prm = params.getParameter ("sync")) prm->setValueNotifyingHost (0.0f);
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout PIGTrackerAudioProcessor::createLayout()

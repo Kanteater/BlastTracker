@@ -2,7 +2,7 @@
 
 <JUCERPROJECT id="PtRk01" name="PIGTracker" projectType="audioplug" useAppConfig="0"
               pluginCode="Ptrk" pluginManufacturerCode="Manu" addUsingNamespaceToJuceHeader="0"
-              jucerFormatVersion="1" pluginFormats="buildAU,buildVST3"
+              jucerFormatVersion="1" pluginFormats="buildAU,buildVST3,buildStandalone"
               pluginCharacteristicsValue="pluginIsSynth,pluginWantsMidiIn,pluginProducesMidiOut,pluginEditorRequiresKeys"
               pluginAUMainType="'aumu'" pluginVST3Category="Instrument,Drum"
               pluginDesc="Drum machine with a tracker-style pattern model">
