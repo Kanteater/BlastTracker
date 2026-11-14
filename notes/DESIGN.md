@@ -43,12 +43,20 @@ rename is one edit plus renaming the .jucer file.
   the pattern as it was before the first change, so 4 → 3 → 4 is lossless
   (until you edit a cell).
 
-- Known limits (Phase 1): a retriggered cell can't also hold a note delay
-  (one effect column), so it snaps to the nearest row when re-quantized; its
-  retrigger rate is scaled to stay the same in real time, but retriggers that
-  no longer fit inside the (shorter) row are cut. IT continues a retrigger
-  with Q on following rows that have no note; add that (needed for .it import
-  anyway) in Phase 2.
+- Q on a row without a note continues retriggering the note above it, as
+  long as every row in between also has Q (IT behaviour; the counter runs on
+  from the note). Re-quantizing a retriggered note snaps it to the nearest row
+  (its effect column can't also hold a delay), scales the retrigger rate to
+  stay the same in real time, and adds Q-only rows where it spills over.
+- Note cut `^^^` (254) fades the lane out in 3 ms, note off `===` (255) in
+  50 ms. The note's pitch plays the sample faster/slower (C-5 = own pitch).
+  The instrument column is stored for .it but each lane always plays its own
+  sample.
+- Several patterns (up to 200). Both views edit the "edit pattern". Song mode
+  (a parameter) plays the order list; otherwise the edit pattern loops. Order
+  positions are worked out from the host position every block, so loops and
+  jumps work in song mode too, and patterns may have different lengths and
+  rows per beat.
 - Test: `Tests/run_engine_test.sh` (after building "PIGTracker - Shared Code"
   Debug) drives the real processor with a fake host clock and an impulse
   sample and checks every hit lands on the exact sample frame.
@@ -83,8 +91,12 @@ rename is one edit plus renaming the .jucer file.
 
 ## Phases
 
-1. Engine, sync, .it-shaped pattern model, step view, state save. (this)
-2. Tracker view with the same colours; song order list editing.
+1. Engine, sync, .it-shaped pattern model, step view, state save. (done)
+2. Tracker view with the same colours; song order list editing. (done:
+   Schism keys — piano keys Z/S/X… and Q/2/W…, octave `/` `*`, `1` cut,
+   `` ` `` off, `.` clear, Ins/Del or Cmd+I/Cmd+Backspace insert/delete row,
+   digits for instrument/volume, letter + hex for effects. In REAPER, turn on
+   "Send all keyboard input to plug-in" in the FX window's menu.)
 3. MIDI out, multi-out, pattern switching by MIDI note, swing/humanize,
    count-in, .it/MIDI import.
 

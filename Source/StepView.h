@@ -77,7 +77,8 @@ public:
                 g.fillRect (cell);
 
                 const auto& cl = pat.at (row, l);
-                if (cl.hasHit()) drawHit (g, cl, cell, laneCol, speed);
+                if (cl.hasHit() || pat.isRetrigContinuation (row, l)) drawHit (g, pat, row, l, cell, laneCol, speed);
+                else if (cl.isCutOrOff()) drawCutOff (g, cl, cell, laneCol, speed);
 
                 if (dragging && row == dragRow && l == dragLane)
                 {
@@ -88,7 +89,7 @@ public:
         }
 
         // Playhead
-        const int pr = proc.playRow.load();
+        const int pr = playingRowHere();
         if (pr >= first && pr < first + cols)
         {
             juce::Rectangle<float> r ((pr - first) * colW, 0.0f, colW, (float) getHeight());
@@ -177,51 +178,62 @@ private:
         return c >= 0 && c < cols && lane >= 0 && lane < proc.numLanes() && row < proc.pattern().rows;
     }
 
-    static void drawHit (juce::Graphics& g, const pt::Cell& cl, juce::Rectangle<float> cell, juce::Colour col, int speed)
+    // Draws what the engine will actually play in this cell: one block per
+    // trigger (note, retriggers, continued retriggers), as tall as its volume.
+    static void drawHit (juce::Graphics& g, const pt::Pattern& pat, int row, int lane,
+                         juce::Rectangle<float> cell, juce::Colour col, int speed)
     {
+        const auto& cl = pat.at (row, lane);
         const auto inner = cell.reduced (juce::jmin (2.0f, cell.getWidth() * 0.08f), 2.0f);
-        const int start = juce::jmin (cl.delayTicks(), speed);
         const float tickW = inner.getWidth() / (float) speed;
         auto heightFor = [&] (int vol) { return juce::jmax (3.0f, inner.getHeight() * (float) vol / 64.0f); };
 
         // Faint outline of the whole cell so delayed hits still read as "this row".
-        g.setColour (col.withAlpha (0.25f));
+        g.setColour (col.withAlpha (cl.hasHit() ? 0.25f : 0.12f));
         g.drawRect (inner, 1.0f);
 
-        const int every = cl.retrigTicks();
-        if (every > 0)
+        // Collect the ticks that sound in this row.
+        int ticks[32], vols[32], n = 0;
+        for (int t = 0; t < speed && n < 32; ++t)
         {
-            // Retrigger: stripes, one per retrigger, each as tall as its volume.
-            int v = cl.vol(), i = 0;
-            for (int t = start; t < speed; t += every, ++i)
-            {
-                const float x0 = inner.getX() + t * tickW;
-                const float x1 = inner.getX() + juce::jmin (speed, t + every) * tickW;
-                const float h = heightFor (v);
-                g.setColour (i % 2 == 0 ? col : col.darker (0.8f));
-                g.fillRect (juce::Rectangle<float> (x0, inner.getBottom() - h, x1 - x0, h));
-                v = pt::applyRetrigVolume (v, cl.retrigVolMode());
-            }
+            const auto ev = pt::eventAt (pat, row, lane, t, speed);
+            if (ev.kind == pt::TickEvent::Note) { ticks[n] = t; vols[n] = ev.vol; ++n; }
         }
-        else
+        const bool striped = n > 1 || ! cl.hasHit();
+        for (int i = 0; i < n; ++i)
         {
-            const float x0 = inner.getX() + start * tickW;
-            const float h = heightFor (cl.vol());
-            g.setColour (col);
-            g.fillRect (juce::Rectangle<float> (x0, inner.getBottom() - h, inner.getRight() - x0, h));
+            const float x0 = inner.getX() + ticks[i] * tickW;
+            const float x1 = inner.getX() + (i + 1 < n ? ticks[i + 1] : speed) * tickW;
+            const float h = heightFor (vols[i]);
+            g.setColour (striped && i % 2 == 1 ? col.darker (0.8f) : col);
+            if (! cl.hasHit()) g.setColour (i % 2 == 0 ? col.withAlpha (0.75f) : col.darker (0.8f));
+            g.fillRect (juce::Rectangle<float> (x0, inner.getBottom() - h, x1 - x0, h));
         }
 
+        const int start = cl.hasHit() ? juce::jmin (cl.delayTicks(), speed) : 0;
         if (start > 0)
         {
             // Note delay marker: a small white triangle at the point the note starts.
             const float x = inner.getX() + start * tickW;
-            juce::Path tri;
             const float w = juce::jlimit (2.0f, 4.0f, cell.getWidth() * 0.25f);
+            juce::Path tri;
             tri.addTriangle (x - w, inner.getY(), x + w, inner.getY(), x, inner.getY() + 1.5f * w);
             g.setColour (juce::Colours::white);
             g.fillPath (tri);
             g.fillRect (x - 0.5f, inner.getY(), 1.0f, inner.getHeight());
         }
+    }
+
+    // Note cut (^^^) / note off (===): a short bar where the sound stops.
+    static void drawCutOff (juce::Graphics& g, const pt::Cell& cl, juce::Rectangle<float> cell, juce::Colour col, int speed)
+    {
+        const auto inner = cell.reduced (juce::jmin (2.0f, cell.getWidth() * 0.08f), 2.0f);
+        const float x = inner.getX() + inner.getWidth() * (float) juce::jmin (cl.delayTicks(), speed) / (float) speed;
+        g.setColour (col.withAlpha (0.8f));
+        const float y = inner.getCentreY();
+        g.fillRect (juce::Rectangle<float> (x, y - 1.0f, inner.getRight() - x, 2.0f));
+        if (cl.note == pt::kNoteOff)
+            g.fillRect (juce::Rectangle<float> (x, y + 3.0f, inner.getRight() - x, 2.0f));
     }
 
     void showCellMenu (int row, int l)
@@ -266,9 +278,14 @@ private:
         });
     }
 
+    int playingRowHere() const
+    {
+        return proc.playPattern.load() == proc.editPatternIndex() ? proc.playRow.load() : -1;
+    }
+
     void timerCallback() override
     {
-        const int pr = proc.playRow.load();
+        const int pr = playingRowHere();
         if (follow && pr >= 0 && ! dragging)
             setPage (pr / rowsPerPage());
         if (pr != lastPlayRow) { lastPlayRow = pr; repaint(); }

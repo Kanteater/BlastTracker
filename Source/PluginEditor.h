@@ -3,6 +3,8 @@
 #include <JuceHeader.h>
 #include "PluginProcessor.h"
 #include "StepView.h"
+#include "TrackerView.h"
+#include "OrderList.h"
 
 // Left-hand strip for one lane: colour, sample name (click to load), volume, pan, velocity.
 class LaneStrip : public juce::Component, public juce::FileDragAndDropTarget
@@ -46,11 +48,12 @@ private:
 
     juce::TextButton playButton { "Play" };
     juce::ToggleButton syncButton { "Sync to host" };
+    juce::ToggleButton songModeButton { "Song mode" };
     juce::Slider bpmSlider;
     juce::Slider masterSlider;
     juce::Label bpmLabel, posLabel, statusLabel;
     // Attachments must be declared after the controls they attach to (destroyed first).
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> playA, syncA;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> playA, syncA, songA;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> bpmA, masterA;
 
     juce::Slider rpbSlider, bpbSlider, lenSlider;
@@ -62,7 +65,16 @@ private:
     juce::TextButton kitButton { "Load kit folder..." };
     std::unique_ptr<juce::FileChooser> chooser;
 
+    // Third row: patterns, views, tracker entry settings
+    juce::Label patLabel { {}, "Pattern" }, octLabel { {}, "Octave" }, skipLabel { {}, "Skip" };
+    juce::Slider patSlider, octSlider, skipSlider;
+    juce::TextButton newPatButton { "New" }, clonePatButton { "Clone" };
+    juce::TextButton stepTab { "Step" }, trackerTab { "Tracker" };
+    juce::TextButton ordInsButton { "Ins" }, ordDelButton { "Del" }, ordMinusButton { "-" }, ordPlusButton { "+" };
+
     StepView stepView;
+    TrackerView trackerView;
+    OrderList orderList;
     juce::OwnedArray<LaneStrip> strips;
 
     juce::uint32 seenVersion = 0;
@@ -70,6 +82,8 @@ private:
     void timerCallback() override;
     void refreshPatternControls();
     void updatePageLabel();
+    void setViewMode (int mode);
+    void refreshEntrySettings();
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PIGTrackerAudioProcessorEditor)
 };

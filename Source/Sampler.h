@@ -30,9 +30,12 @@ struct Lane
 
 struct Trigger
 {
+    enum Kind : uint8_t { Note, Cut, Off };
     int   offset;    // sample position inside the block
     int   lane;
     float gain;      // already includes velocity sensitivity
+    float rate;      // playback speed from the note (C-5 = 1)
+    Kind  kind;
 };
 
 class Sampler
@@ -45,7 +48,15 @@ public:
 
     void stopLane (int lane) { for (auto& v : voices) if (v.lane == lane) v.active = false; }
 
-    void trigger (const std::array<Lane, kMaxLanes>& lanes, int lane, float gain)
+    // Note cut / note off: fade out whatever this lane is playing.
+    void releaseLane (int lane, double seconds)
+    {
+        const float step = 1.0f / (float) juce::jmax (1.0, seconds * hostRate);
+        for (auto& v : voices)
+            if (v.active && v.lane == lane) v.fadeStep = juce::jmax (v.fadeStep, step);
+    }
+
+    void trigger (const std::array<Lane, kMaxLanes>& lanes, int lane, float gain, float rate = 1.0f)
     {
         const auto* s = lanes[(size_t) lane].sample.get();
         if (s == nullptr || s->buffer.getNumSamples() == 0) return;
@@ -53,7 +64,7 @@ public:
         if (const int g = lanes[(size_t) lane].chokeGroup; g > 0)
             for (auto& v : voices)
                 if (v.active && v.lane != lane && lanes[(size_t) v.lane].chokeGroup == g)
-                    v.fade = juce::jmin (v.fade, 1.0f), v.fadeStep = 1.0f / (float) (0.006 * hostRate);
+                    v.fadeStep = 1.0f / (float) (0.006 * hostRate);
 
         Voice* free = nullptr;
         for (auto& v : voices) if (! v.active) { free = &v; break; }
@@ -66,7 +77,7 @@ public:
         free->active = true;
         free->lane   = lane;
         free->sample = s;
-        free->inc    = s->sampleRate / hostRate;
+        free->inc    = s->sampleRate / hostRate * rate;
         free->gain   = gain;
     }
 

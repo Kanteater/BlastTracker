@@ -52,6 +52,7 @@ PIGTrackerAudioProcessor::PIGTrackerAudioProcessor()
     pPlay   = params.getRawParameterValue ("play");
     pBpm    = params.getRawParameterValue ("bpm");
     pMaster = params.getRawParameterValue ("master");
+    pSongMode = params.getRawParameterValue ("songMode");
 
     makeDefaultSong();
 }
@@ -62,6 +63,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout PIGTrackerAudioProcessor::cr
     AudioProcessorValueTreeState::ParameterLayout layout;
     layout.add (std::make_unique<AudioParameterBool>  (ParameterID { "sync", 1 }, "Sync to host", true));
     layout.add (std::make_unique<AudioParameterBool>  (ParameterID { "play", 1 }, "Play (free mode)", false));
+    layout.add (std::make_unique<AudioParameterBool>  (ParameterID { "songMode", 1 }, "Song mode (play the order list)", false));
     layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "bpm", 1 }, "BPM (free mode)",
                                                        NormalisableRange<float> (30.0f, 300.0f, 0.1f), 120.0f));
     layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "master", 1 }, "Master volume",
@@ -107,8 +109,8 @@ void PIGTrackerAudioProcessor::makeDefaultSong()
 void PIGTrackerAudioProcessor::prepareToPlay (double sampleRate, int)
 {
     sampler.prepare (sampleRate);
-    lastTick = std::numeric_limits<juce::int64>::min();
-    lastEndTick = -1.0e9;
+    lastTickBeat = -1.0e9;
+    lastEndBeat = -1.0e9;
 }
 
 bool PIGTrackerAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -117,44 +119,98 @@ bool PIGTrackerAudioProcessor::isBusesLayoutSupported (const BusesLayout& layout
     return out == juce::AudioChannelSet::stereo() || out == juce::AudioChannelSet::mono();
 }
 
-void PIGTrackerAudioProcessor::scheduleTicks (double startBeat, double bpm, int numSamples, double sr)
+// Which pattern is playing at this beat, and where does it start and end?
+// Pattern mode loops the edited pattern; song mode walks the order list.
+bool PIGTrackerAudioProcessor::locate (double beat, bool songMode, Segment& seg) const
 {
-    const auto& p = songData.current();
+    if (! songMode)
+    {
+        const auto& p = songData.patterns[(size_t) editPattern];
+        const double len = p.lengthInBeats();
+        seg = { &p, editPattern, -1, std::floor (beat / len) * len, 0.0 };
+        seg.end = seg.start + len;
+        return true;
+    }
+
+    const double total = songData.lengthInBeats();
+    if (total <= 0.0) return false;
+    double acc = std::floor (beat / total) * total;
+    const int n = (int) songData.order.size();
+    for (int i = 0; i < n; ++i)
+    {
+        const int pi = songData.clampPattern (songData.order[(size_t) i]);
+        const auto& p = songData.patterns[(size_t) pi];
+        const double len = p.lengthInBeats();
+        if (beat < acc + len || i == n - 1)
+        {
+            seg = { &p, pi, i, acc, acc + len };
+            return true;
+        }
+        acc += len;
+    }
+    return false;
+}
+
+void PIGTrackerAudioProcessor::addTrigger (int offset, int l, const pt::TickEvent& ev)
+{
+    if (ev.kind == pt::TickEvent::None || numTriggers >= kMaxTriggers) return;
+    pt::Trigger t { offset, l, 1.0f, 1.0f, pt::Trigger::Note };
+    if (ev.kind == pt::TickEvent::Cut)      t.kind = pt::Trigger::Cut;
+    else if (ev.kind == pt::TickEvent::Off) t.kind = pt::Trigger::Off;
+    else
+    {
+        // The volume column is a plain volume, like IT (linear, 0..64).
+        t.gain = (float) ev.vol / 64.0f;
+        t.rate = std::pow (2.0f, (float) (ev.note - pt::kDefaultNote) / 12.0f);
+    }
+    triggers[(size_t) numTriggers++] = t;
+}
+
+void PIGTrackerAudioProcessor::scheduleTicks (double startBeat, double bpm, int numSamples, double sr, bool songMode)
+{
     const int speed = juce::jmax (1, songData.speed);
-    const double ticksPerBeat   = (double) p.rowsPerBeat * speed;
-    const double startTick      = startBeat * ticksPerBeat;
-    const double ticksPerSample = bpm / 60.0 / sr * ticksPerBeat;
-    const double endTick        = startTick + numSamples * ticksPerSample;
+    const double beatsPerSample = bpm / 60.0 / sr;
 
     // Each tick plays on the sample frame nearest to it. Blocks normally join up
     // exactly; tiny rounding gaps must not double or drop a tick.
-    auto frameOf = [&] (juce::int64 k) { return (int) std::lround (((double) k - startTick) / ticksPerSample); };
-    const bool continuous = std::abs (startTick - lastEndTick) < 0.5;
-    auto k = (juce::int64) std::ceil (startTick - 0.5 * ticksPerSample - 1.0e-9);
-    if (continuous && k <= lastTick) k = lastTick + 1;
+    const double winStart = startBeat - 0.5 * beatsPerSample;
+    const double winEnd   = startBeat + (numSamples - 0.5) * beatsPerSample;
+    if (std::abs (startBeat - lastEndBeat) > 1.0e-3) lastTickBeat = -1.0e9;
 
-    for (; frameOf (k) < numSamples; ++k)
+    double b = juce::jmax (winStart, 0.0);   // nothing plays in pre-roll before the song start
+    Segment seg {};
+    while (b < winEnd && locate (b, songMode, seg))
     {
-        if (k < 0) continue;   // pre-roll before the song start
-        const int offset = juce::jlimit (0, numSamples - 1, frameOf (k));
-        const int row  = (int) ((k / speed) % p.rows);
-        const int tick = (int) (k % speed);
-
-        for (int l = 0; l < numActiveLanes && numTriggers < kMaxTriggers; ++l)
+        const auto& p = *seg.pattern;
+        const double ticksPerBeat = (double) p.rowsPerBeat * speed;
+        for (auto k = (juce::int64) std::ceil ((b - seg.start) * ticksPerBeat - 1.0e-7);; ++k)
         {
-            int vol = 0;
-            if (pt::triggerAt (p.at (row, l), tick, speed, vol))
-            {
-                // The volume column is a plain volume, like IT (linear, 0..64).
-                triggers[(size_t) numTriggers++] = { offset, l, (float) vol / 64.0f };
-            }
-        }
-        lastTick = k;
-    }
-    lastEndTick = endTick;
+            const double tb = seg.start + (double) k / ticksPerBeat;
+            if (tb >= seg.end - 1.0e-9 || tb >= winEnd) break;
+            if (tb < 0.0 || tb <= lastTickBeat + 1.0e-9) continue;
 
-    const auto rowNow = (juce::int64) std::floor (startTick / speed);
-    playRow = rowNow >= 0 ? (int) (rowNow % p.rows) : -1;
+            const int offset = juce::jlimit (0, numSamples - 1, (int) std::lround ((tb - startBeat) / beatsPerSample));
+            const int row  = juce::jlimit (0, p.rows - 1, (int) (k / speed));
+            const int tick = (int) (k % speed);
+            for (int l = 0; l < numActiveLanes; ++l)
+                addTrigger (offset, l, pt::eventAt (p, row, l, tick, speed));
+            lastTickBeat = tb;
+        }
+        if (seg.end <= b) break;
+        b = seg.end;
+    }
+    lastEndBeat = startBeat + numSamples * beatsPerSample;
+
+    if (startBeat >= 0.0 && locate (startBeat, songMode, seg))
+    {
+        playRow     = juce::jlimit (0, seg.pattern->rows - 1, (int) std::floor ((startBeat - seg.start) * seg.pattern->rowsPerBeat));
+        playOrder   = seg.orderIndex;
+        playPattern = seg.patternIndex;
+    }
+    else
+    {
+        playRow = -1; playOrder = -1; playPattern = -1;
+    }
 }
 
 void PIGTrackerAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
@@ -177,7 +233,8 @@ void PIGTrackerAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
             {
                 const float sens = pVel[(size_t) l]->load();
                 triggers[(size_t) numTriggers++] = { juce::jlimit (0, n - 1, meta.samplePosition), l,
-                                                     std::pow (m.getFloatVelocity(), 2.0f * sens) };
+                                                     std::pow (m.getFloatVelocity(), 2.0f * sens), 1.0f,
+                                                     pt::Trigger::Note };
             }
     }
     midi.clear();   // MIDI out comes in Phase 3
@@ -211,13 +268,20 @@ void PIGTrackerAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
 
     const juce::SpinLock::ScopedLockType sl (lock);
 
+    for (int i = 0; i < numPreviews && numTriggers < kMaxTriggers; ++i)
+    {
+        pt::TickEvent ev; ev.kind = pt::TickEvent::Note; ev.note = previews[(size_t) i].note; ev.vol = previews[(size_t) i].vol;
+        addTrigger (0, previews[(size_t) i].lane, ev);
+    }
+    numPreviews = 0;
+
     if (running && bpm > 0.0)
-        scheduleTicks (startBeat, bpm, n, sr);
+        scheduleTicks (startBeat, bpm, n, sr, pSongMode->load() > 0.5f);
     else
     {
-        playRow = -1;
-        lastTick = std::numeric_limits<juce::int64>::min();
-        lastEndTick = -1.0e9;
+        playRow = -1; playOrder = -1; playPattern = -1;
+        lastTickBeat = -1.0e9;
+        lastEndBeat = -1.0e9;
     }
 
     // Sort triggers by time (few of them, so insertion sort).
@@ -244,7 +308,12 @@ void PIGTrackerAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
         const auto& t = triggers[(size_t) i];
         sampler.render (buffer, pos, t.offset - pos, gl, gr);
         pos = t.offset;
-        sampler.trigger (lanes, t.lane, t.gain);
+        switch (t.kind)
+        {
+            case pt::Trigger::Note: sampler.trigger (lanes, t.lane, t.gain, t.rate); break;
+            case pt::Trigger::Cut:  sampler.releaseLane (t.lane, 0.003); break;
+            case pt::Trigger::Off:  sampler.releaseLane (t.lane, 0.05); break;
+        }
     }
     sampler.render (buffer, pos, n - pos, gl, gr);
 }
@@ -255,15 +324,42 @@ void PIGTrackerAudioProcessor::editCell (int row, int laneIndex, const std::func
     if (row < 0 || row >= pt::kMaxRows || laneIndex < 0 || laneIndex >= pt::kMaxLanes) return;
     {
         const juce::SpinLock::ScopedLockType sl (lock);
-        fn (songData.current().at (row, laneIndex));
+        fn (songData.patterns[(size_t) editPattern].at (row, laneIndex));
     }
     requantSource.reset();
+}
+
+void PIGTrackerAudioProcessor::insertRow (int row, int laneIndex)
+{
+    if (row < 0 || laneIndex < 0 || laneIndex >= pt::kMaxLanes) return;
+    {
+        const juce::SpinLock::ScopedLockType sl (lock);
+        songData.patterns[(size_t) editPattern].insertRow (row, laneIndex);
+    }
+    requantSource.reset();
+}
+
+void PIGTrackerAudioProcessor::deleteRow (int row, int laneIndex)
+{
+    if (row < 0 || laneIndex < 0 || laneIndex >= pt::kMaxLanes) return;
+    {
+        const juce::SpinLock::ScopedLockType sl (lock);
+        songData.patterns[(size_t) editPattern].deleteRow (row, laneIndex);
+    }
+    requantSource.reset();
+}
+
+void PIGTrackerAudioProcessor::previewNote (int laneIndex, int note, int vol)
+{
+    const juce::SpinLock::ScopedLockType sl (lock);
+    if (numPreviews < (int) previews.size())
+        previews[(size_t) numPreviews++] = { laneIndex, note, vol };
 }
 
 void PIGTrackerAudioProcessor::setRowsPerBeat (int rpb)
 {
     rpb = juce::jlimit (1, 64, rpb);
-    const auto& cur = songData.current();
+    const auto& cur = pattern();
     if (rpb == cur.rowsPerBeat) return;
 
     if (! requantSource) requantSource = cur;
@@ -273,14 +369,14 @@ void PIGTrackerAudioProcessor::setRowsPerBeat (int rpb)
     np->beatsPerBar = cur.beatsPerBar;
 
     const juce::SpinLock::ScopedLockType sl (lock);
-    songData.current() = *np;
+    songData.patterns[(size_t) editPattern] = *np;
 }
 
 void PIGTrackerAudioProcessor::setBeatsPerBar (int bpb)
 {
     bpb = juce::jlimit (1, 32, bpb);
     const juce::SpinLock::ScopedLockType sl (lock);
-    songData.current().beatsPerBar = bpb;
+    songData.patterns[(size_t) editPattern].beatsPerBar = bpb;
 }
 
 void PIGTrackerAudioProcessor::setPatternRows (int rows)
@@ -288,9 +384,75 @@ void PIGTrackerAudioProcessor::setPatternRows (int rows)
     rows = juce::jlimit (1, pt::kMaxRows, rows);
     {
         const juce::SpinLock::ScopedLockType sl (lock);
-        songData.current().rows = rows;
+        songData.patterns[(size_t) editPattern].rows = rows;
     }
     requantSource.reset();
+}
+
+//==============================================================================
+void PIGTrackerAudioProcessor::setEditPattern (int index)
+{
+    index = songData.clampPattern (index);
+    if (index == editPattern) return;
+    {
+        const juce::SpinLock::ScopedLockType sl (lock);
+        editPattern = index;
+    }
+    requantSource.reset();
+}
+
+int PIGTrackerAudioProcessor::newPattern()
+{
+    if ((int) songData.patterns.size() >= pt::kMaxPatterns) return editPattern;
+    pt::Pattern p;
+    p.rows = pattern().rows;
+    p.rowsPerBeat = pattern().rowsPerBeat;
+    p.beatsPerBar = pattern().beatsPerBar;
+    {
+        const juce::SpinLock::ScopedLockType sl (lock);   // capacity is reserved, so no reallocation here
+        songData.patterns.push_back (p);
+    }
+    setEditPattern ((int) songData.patterns.size() - 1);
+    return editPattern;
+}
+
+int PIGTrackerAudioProcessor::clonePattern()
+{
+    if ((int) songData.patterns.size() >= pt::kMaxPatterns) return editPattern;
+    const pt::Pattern copy = pattern();
+    {
+        const juce::SpinLock::ScopedLockType sl (lock);
+        songData.patterns.push_back (copy);
+    }
+    setEditPattern ((int) songData.patterns.size() - 1);
+    return editPattern;
+}
+
+void PIGTrackerAudioProcessor::setOrderPattern (int orderIndex, int patternIndex)
+{
+    const juce::SpinLock::ScopedLockType sl (lock);
+    if (orderIndex >= 0 && orderIndex < (int) songData.order.size())
+        songData.order[(size_t) orderIndex] = songData.clampPattern (patternIndex);
+}
+
+void PIGTrackerAudioProcessor::insertOrder (int orderIndex)
+{
+    auto order = songData.order;   // build the new list off the audio thread's lock
+    if ((int) order.size() >= pt::kMaxOrders) return;
+    orderIndex = juce::jlimit (0, (int) order.size(), orderIndex);
+    const int value = order.empty() ? editPattern : order[(size_t) juce::jmin (orderIndex, (int) order.size() - 1)];
+    order.insert (order.begin() + orderIndex, value);
+    const juce::SpinLock::ScopedLockType sl (lock);
+    std::swap (songData.order, order);
+}
+
+void PIGTrackerAudioProcessor::deleteOrder (int orderIndex)
+{
+    auto order = songData.order;
+    if (order.size() <= 1 || orderIndex < 0 || orderIndex >= (int) order.size()) return;
+    order.erase (order.begin() + orderIndex);
+    const juce::SpinLock::ScopedLockType sl (lock);
+    std::swap (songData.order, order);
 }
 
 //==============================================================================
@@ -394,6 +556,10 @@ void PIGTrackerAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
     juce::ValueTree root ("PIGTrackerState");
     root.setProperty ("version", 1, nullptr);
     root.setProperty ("barsVisible", barsVisible, nullptr);
+    root.setProperty ("viewMode", viewMode, nullptr);
+    root.setProperty ("octave", octave, nullptr);
+    root.setProperty ("editStep", editStep, nullptr);
+    root.setProperty ("editPattern", editPattern, nullptr);
     root.appendChild (params.copyState(), nullptr);
     root.appendChild (songData.toValueTree(), nullptr);
 
@@ -427,6 +593,9 @@ void PIGTrackerAudioProcessor::setStateInformation (const void* data, int sizeIn
     auto root = juce::ValueTree::fromXml (*xml);
     if (! root.hasType ("PIGTrackerState")) return;
     barsVisible = juce::jlimit (1, 16, (int) root.getProperty ("barsVisible", 4));
+    viewMode    = juce::jlimit (0, 1, (int) root.getProperty ("viewMode", 0));
+    octave      = juce::jlimit (0, 9, (int) root.getProperty ("octave", 5));
+    editStep    = juce::jlimit (0, 16, (int) root.getProperty ("editStep", 1));
 
     if (auto p = root.getChildWithName (params.state.getType()); p.isValid())
         params.replaceState (p.createCopy());
@@ -437,6 +606,7 @@ void PIGTrackerAudioProcessor::setStateInformation (const void* data, int sizeIn
         {
             const juce::SpinLock::ScopedLockType sl (lock);
             std::swap (songData, newSong);
+            editPattern = songData.clampPattern ((int) root.getProperty ("editPattern", 0));
         }
         requantSource.reset();
     }

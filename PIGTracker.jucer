@@ -3,7 +3,7 @@
 <JUCERPROJECT id="PtRk01" name="PIGTracker" projectType="audioplug" useAppConfig="0"
               pluginCode="Ptrk" pluginManufacturerCode="Manu" addUsingNamespaceToJuceHeader="0"
               jucerFormatVersion="1" pluginFormats="buildAU,buildVST3"
-              pluginCharacteristicsValue="pluginIsSynth,pluginWantsMidiIn,pluginProducesMidiOut"
+              pluginCharacteristicsValue="pluginIsSynth,pluginWantsMidiIn,pluginProducesMidiOut,pluginEditorRequiresKeys"
               pluginAUMainType="'aumu'" pluginVST3Category="Instrument,Drum"
               pluginDesc="Drum machine with a tracker-style pattern model">
   <MAINGROUP id="PtRkMg" name="PIGTracker">
@@ -20,6 +20,8 @@
       <FILE id="PtSrc7" name="BuiltInKit.h" compile="0" resource="0" file="Source/BuiltInKit.h"/>
       <FILE id="PtSrc8" name="StepView.h" compile="0" resource="0" file="Source/StepView.h"/>
       <FILE id="PtSrc9" name="Colours.h" compile="0" resource="0" file="Source/Colours.h"/>
+      <FILE id="PtSrcA" name="TrackerView.h" compile="0" resource="0" file="Source/TrackerView.h"/>
+      <FILE id="PtSrcB" name="OrderList.h" compile="0" resource="0" file="Source/OrderList.h"/>
     </GROUP>
   </MAINGROUP>
   <MODULES>

@@ -43,12 +43,27 @@ public:
     int numLanes() const { return numActiveLanes; }
     const pt::Lane& lane (int i) const { return lanes[(size_t) i]; }
     const pt::Song& song() const { return songData; }
-    const pt::Pattern& pattern() const { return songData.current(); }
+
+    // The pattern being edited (both views show it).
+    int editPatternIndex() const { return editPattern; }
+    const pt::Pattern& pattern() const { return songData.patterns[(size_t) editPattern]; }
+    void setEditPattern (int index);
+    int  newPattern();     // empty pattern with the same shape as the current one; returns its index
+    int  clonePattern();   // copy of the current pattern; returns its index
+
+    // Order list
+    void setOrderPattern (int orderIndex, int patternIndex);
+    void insertOrder (int orderIndex);   // inserts a copy of that entry before it
+    void deleteOrder (int orderIndex);
 
     void editCell (int row, int lane, const std::function<void (pt::Cell&)>& fn);
+    void insertRow (int row, int lane);
+    void deleteRow (int row, int lane);
     void setRowsPerBeat (int rpb);
     void setBeatsPerBar (int bpb);
     void setPatternRows (int rows);
+
+    void previewNote (int lane, int note, int vol);   // audition a note typed in the tracker
 
     bool loadLaneSample (int lane, const juce::File& file);   // false if it couldn't be read
     void useBuiltInSound (int lane, int sound);
@@ -56,12 +71,17 @@ public:
 
     static juce::String laneParamId (int lane, const char* what) { return "lane" + juce::String (lane + 1) + "_" + what; }
 
-    // Step view zoom: how many bars fit on screen. Saved with the project.
-    int barsVisible = 4;
+    // Editor settings saved with the project.
+    int barsVisible = 4;   // step view zoom
+    int viewMode = 0;      // 0 = step view, 1 = tracker view
+    int octave = 5;        // tracker note entry octave (5: Z = C-5 = the sample's own pitch)
+    int editStep = 1;      // rows the tracker cursor moves after entering something
 
     // Shown by the editor.
-    std::atomic<int>    playRow   { -1 };     // current row, -1 when stopped
-    std::atomic<double> shownBpm  { 120.0 };  // host or own tempo
+    std::atomic<int>    playRow     { -1 };    // current row, -1 when stopped
+    std::atomic<int>    playOrder   { -1 };    // current order-list entry (song mode), else -1
+    std::atomic<int>    playPattern { -1 };    // pattern playing now, -1 when stopped
+    std::atomic<double> shownBpm    { 120.0 }; // host or own tempo
     std::atomic<juce::uint32> songVersion { 0 }; // bumps when the song/lanes change behind the editor's back
 
 private:
@@ -69,10 +89,15 @@ private:
     void makeDefaultSong();
     void setLaneSample (int lane, std::unique_ptr<pt::SampleData> s);
     std::unique_ptr<pt::SampleData> readSample (const juce::File& file);
-    void scheduleTicks (double startBeat, double bpm, int numSamples, double sr);
 
-    juce::SpinLock lock;   // guards songData and lane samples between editor and audio
+    struct Segment { const pt::Pattern* pattern; int patternIndex; int orderIndex; double start, end; };
+    bool locate (double beat, bool songMode, Segment& seg) const;
+    void scheduleTicks (double startBeat, double bpm, int numSamples, double sr, bool songMode);
+    void addTrigger (int offset, int lane, const pt::TickEvent& ev);
+
+    juce::SpinLock lock;   // guards songData, editPattern and lane samples between editor and audio
     pt::Song songData;
+    int editPattern = 0;
     std::array<pt::Lane, pt::kMaxLanes> lanes;
     int numActiveLanes = pt::kDefaultLanes;
     pt::Sampler sampler;
@@ -84,18 +109,23 @@ private:
 
     // Transport
     double freeBeats = 0.0;
-    double lastEndTick = -1.0e9;
-    juce::int64 lastTick = std::numeric_limits<juce::int64>::min();
+    double lastEndBeat = -1.0e9;
+    double lastTickBeat = -1.0e9;
 
     static constexpr int kMaxTriggers = 1024;
     std::array<pt::Trigger, kMaxTriggers> triggers {};
     int numTriggers = 0;
+
+    struct Preview { int lane, note, vol; };
+    std::array<Preview, 16> previews {};
+    int numPreviews = 0;   // guarded by lock
 
     std::array<std::atomic<float>*, pt::kMaxLanes> pVol {}, pPan {}, pVel {};
     std::atomic<float>* pSync = nullptr;
     std::atomic<float>* pPlay = nullptr;
     std::atomic<float>* pBpm = nullptr;
     std::atomic<float>* pMaster = nullptr;
+    std::atomic<float>* pSongMode = nullptr;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PIGTrackerAudioProcessor)
 };

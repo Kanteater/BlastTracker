@@ -7,7 +7,8 @@ namespace C = pt::colours;
 namespace
 {
     constexpr int kStripW = 270;
-    constexpr int kTopH   = 76;
+    constexpr int kTopH   = 112;
+    constexpr int kOrderW = 104;
 
     juce::File defaultSampleFolder()
     {
@@ -137,7 +138,7 @@ void LaneStrip::showMenu()
 
 //==============================================================================
 PIGTrackerAudioProcessorEditor::PIGTrackerAudioProcessorEditor (PIGTrackerAudioProcessor& p)
-    : AudioProcessorEditor (&p), proc (p), stepView (p)
+    : AudioProcessorEditor (&p), proc (p), stepView (p), trackerView (p), orderList (p)
 {
     lnf.setColourScheme ({ 0xff24201d, 0xff181614, 0xff24201d, 0xff5a3f36, 0xffd8d0c4, 0xffd8a04a,
                            0xffffffff, 0xff34302c, 0xffd8d0c4 });
@@ -152,6 +153,8 @@ PIGTrackerAudioProcessorEditor::PIGTrackerAudioProcessorEditor (PIGTrackerAudioP
     playA = std::make_unique<BA> (proc.params, "play", playButton);
     syncA = std::make_unique<BA> (proc.params, "sync", syncButton);
     syncButton.setTooltip ("On: follow the host's tempo, play/stop and position. Off: use our own BPM and Play.");
+    songA = std::make_unique<BA> (proc.params, "songMode", songModeButton);
+    songModeButton.setTooltip ("On: play the order list. Off: loop the pattern you're editing.");
 
     bpmSlider.setSliderStyle (juce::Slider::LinearBar);
     bpmSlider.setTextValueSuffix (" BPM");
@@ -187,11 +190,56 @@ PIGTrackerAudioProcessorEditor::PIGTrackerAudioProcessorEditor (PIGTrackerAudioP
         l->setJustificationType (juce::Justification::centredRight);
     }
 
+    // Patterns
+    setupIncDec (patSlider, 0, pt::kMaxPatterns - 1);
+    patSlider.setTooltip ("Pattern being edited");
+    patSlider.onValueChange = [this] { proc.setEditPattern ((int) patSlider.getValue()); refreshPatternControls(); };
+    newPatButton.setTooltip ("Make a new empty pattern (same length and grid)");
+    clonePatButton.setTooltip ("Copy this pattern into a new one");
+    newPatButton.onClick   = [this] { proc.newPattern(); refreshPatternControls(); };
+    clonePatButton.onClick = [this] { proc.clonePattern(); refreshPatternControls(); };
+
+    // Views
+    for (auto* b : { &stepTab, &trackerTab })
+    {
+        b->setClickingTogglesState (true);
+        b->setRadioGroupId (1);
+        b->setColour (juce::TextButton::buttonOnColourId, C::barRow.brighter (0.3f));
+    }
+    stepTab.onClick    = [this] { if (stepTab.getToggleState())    setViewMode (0); };
+    trackerTab.onClick = [this] { if (trackerTab.getToggleState()) setViewMode (1); };
+
+    // Tracker note entry
+    setupIncDec (octSlider, 0, 9);
+    setupIncDec (skipSlider, 0, 16);
+    octSlider.setTooltip ("Octave for note entry (also / and * keys). 5 = C-5 = the sample's own pitch");
+    skipSlider.setTooltip ("Rows the cursor moves down after you enter something");
+    octSlider.onValueChange  = [this] { proc.octave = (int) octSlider.getValue(); };
+    skipSlider.onValueChange = [this] { proc.editStep = (int) skipSlider.getValue(); };
+    trackerView.onSettingsChanged = [this] { refreshEntrySettings(); };
+
+    // Order list
+    orderList.onEdited = [this] { refreshPatternControls(); };
+    ordInsButton.setTooltip ("Insert an order entry (copy of the selected one)");
+    ordDelButton.setTooltip ("Delete the selected order entry");
+    ordMinusButton.setTooltip ("Previous pattern number for this entry");
+    ordPlusButton.setTooltip ("Next pattern number for this entry");
+    ordInsButton.onClick   = [this] { orderList.insertEntry(); };
+    ordDelButton.onClick   = [this] { orderList.deleteEntry(); };
+    ordMinusButton.onClick = [this] { orderList.changeSelected (-1); };
+    ordPlusButton.onClick  = [this] { orderList.changeSelected (1); };
+
+    for (auto* l : { &patLabel, &octLabel, &skipLabel })
+    {
+        l->setColour (juce::Label::textColourId, C::dimText);
+        l->setJustificationType (juce::Justification::centredRight);
+    }
+
     prevPage.onClick = [this] { stepView.follow = false; followButton.setToggleState (false, juce::dontSendNotification); stepView.setPage (stepView.getPage() - 1); };
     nextPage.onClick = [this] { stepView.follow = false; followButton.setToggleState (false, juce::dontSendNotification); stepView.setPage (stepView.getPage() + 1); };
     followButton.setToggleState (true, juce::dontSendNotification);
     followButton.setTooltip ("Turn the page with the playhead");
-    followButton.onClick = [this] { stepView.follow = followButton.getToggleState(); };
+    followButton.onClick = [this] { stepView.follow = trackerView.follow = followButton.getToggleState(); };
     stepView.onPageChanged = [this] { updatePageLabel(); };
 
     for (int b : { 1, 2, 4, 8, 16 }) zoomBox.addItem ("Show " + juce::String (b) + (b == 1 ? " bar" : " bars"), b);
@@ -223,18 +271,25 @@ PIGTrackerAudioProcessorEditor::PIGTrackerAudioProcessorEditor (PIGTrackerAudioP
     for (auto* c : std::initializer_list<juce::Component*> { &playButton, &syncButton, &bpmSlider, &bpmLabel, &posLabel,
                                                              &masterSlider, &rpbSlider, &bpbSlider, &lenSlider, &rpbLabel,
                                                              &bpbLabel, &lenLabel, &prevPage, &nextPage, &pageLabel,
-                                                             &followButton, &zoomBox, &kitButton, &statusLabel, &stepView })
+                                                             &followButton, &zoomBox, &kitButton, &statusLabel, &stepView,
+                                                             &songModeButton, &patLabel, &patSlider, &newPatButton, &clonePatButton,
+                                                             &stepTab, &trackerTab, &octLabel, &octSlider, &skipLabel, &skipSlider })
         addAndMakeVisible (c);
+    for (auto* c : std::initializer_list<juce::Component*> { &trackerView, &orderList, &ordInsButton, &ordDelButton,
+                                                             &ordMinusButton, &ordPlusButton })
+        addChildComponent (c);
 
     for (int l = 0; l < proc.numLanes(); ++l)
         addAndMakeVisible (strips.add (new LaneStrip (proc, l)));
 
     refreshPatternControls();
+    refreshEntrySettings();
     seenVersion = proc.songVersion.load();
 
     setResizable (true, true);
-    setResizeLimits (900, 380, 2600, 1400);
-    setSize (1180, 480);
+    setResizeLimits (980, 420, 2600, 1400);
+    setSize (1180, 540);
+    setViewMode (proc.viewMode);
     startTimerHz (15);
 }
 
@@ -243,9 +298,42 @@ PIGTrackerAudioProcessorEditor::~PIGTrackerAudioProcessorEditor()
     setLookAndFeel (nullptr);
 }
 
+void PIGTrackerAudioProcessorEditor::setViewMode (int mode)
+{
+    proc.viewMode = mode;
+    const bool tracker = mode == 1;
+    (tracker ? trackerTab : stepTab).setToggleState (true, juce::dontSendNotification);
+
+    stepView.setVisible (! tracker);
+    for (auto* s : strips) s->setVisible (! tracker);
+    for (auto* c : std::initializer_list<juce::Component*> { &prevPage, &nextPage, &pageLabel, &zoomBox })
+        c->setVisible (! tracker);
+
+    for (auto* c : std::initializer_list<juce::Component*> { &trackerView, &orderList, &ordInsButton, &ordDelButton,
+                                                             &ordMinusButton, &ordPlusButton, &octLabel, &octSlider,
+                                                             &skipLabel, &skipSlider })
+        c->setVisible (tracker);
+
+    resized();
+    repaint();
+    if (tracker && isShowing()) trackerView.grabKeyboardFocus();
+}
+
+void PIGTrackerAudioProcessorEditor::refreshEntrySettings()
+{
+    octSlider.setValue (proc.octave, juce::dontSendNotification);
+    skipSlider.setValue (proc.editStep, juce::dontSendNotification);
+}
+
 void PIGTrackerAudioProcessorEditor::refreshPatternControls()
 {
     const auto& pat = proc.pattern();
+    patSlider.setRange (0, juce::jmax (1, (int) proc.song().patterns.size() - 1), 1);
+    patSlider.setValue (proc.editPatternIndex(), juce::dontSendNotification);
+    newPatButton.setEnabled ((int) proc.song().patterns.size() < pt::kMaxPatterns);
+    clonePatButton.setEnabled ((int) proc.song().patterns.size() < pt::kMaxPatterns);
+    trackerView.repaint();
+    orderList.repaint();
     rpbSlider.setValue (pat.rowsPerBeat, juce::dontSendNotification);
     bpbSlider.setValue (pat.beatsPerBar, juce::dontSendNotification);
     lenSlider.setValue (pat.rows, juce::dontSendNotification);
@@ -283,9 +371,19 @@ void PIGTrackerAudioProcessorEditor::timerCallback()
                                   + " Beat " + juce::String ((row % pat.rowsPerBar()) / pat.rowsPerBeat + 1),
                       juce::dontSendNotification);
 
+    // Follow mode in song mode: show the pattern that's playing.
+    if (followButton.getToggleState() && songModeButton.getToggleState())
+        if (const int pp = proc.playPattern.load(); pp >= 0 && pp != proc.editPatternIndex())
+        {
+            proc.setEditPattern (pp);
+            refreshPatternControls();
+        }
+
     if (const auto v = proc.songVersion.load(); v != seenVersion)
     {
         seenVersion = v;
+        refreshEntrySettings();
+        setViewMode (proc.viewMode);
         zoomBox.setSelectedId (proc.barsVisible, juce::dontSendNotification);
         for (auto* s : strips) s->refresh();
         refreshPatternControls();
@@ -298,34 +396,38 @@ void PIGTrackerAudioProcessorEditor::paint (juce::Graphics& g)
     g.setColour (C::panel);
     g.fillRect (getLocalBounds().removeFromTop (kTopH));
 
-    // Little column captions above the lane knobs.
-    g.setColour (C::dimText);
-    g.setFont (juce::FontOptions (11.0f));
-    juce::Rectangle<int> cap (0, kTopH + 4, kStripW - 4, StepView::kHeader);
-    const int k = strips.isEmpty() ? 38 : strips[0]->getHeight() + 2;
-    juce::ignoreUnused (k);
-    auto c = cap;
-    for (auto* t : { "Vel", "Pan", "Vol" })
-        g.drawText (t, c.removeFromRight (juce::jmin (38, strips.isEmpty() ? 38 : strips[0]->getHeight() + 2)),
-                    juce::Justification::centred);
-    g.drawText ("Sample", cap.withTrimmedLeft (12), juce::Justification::centredLeft);
+    if (proc.viewMode == 0 && ! strips.isEmpty())
+    {
+        // Little column captions above the lane knobs.
+        g.setColour (C::dimText);
+        g.setFont (juce::FontOptions (11.0f));
+        juce::Rectangle<int> cap (0, kTopH + 4, kStripW - 4, StepView::kHeader);
+        const int k = juce::jmin (38, strips[0]->getHeight() + 6);
+        auto c = cap;
+        for (auto* t : { "Vel", "Pan", "Vol" })
+            g.drawText (t, c.removeFromRight (k), juce::Justification::centred);
+        g.drawText ("Sample", cap.withTrimmedLeft (12), juce::Justification::centredLeft);
+    }
 }
 
 void PIGTrackerAudioProcessorEditor::resized()
 {
     auto r = getLocalBounds();
-    auto top = r.removeFromTop (kTopH).reduced (8, 6);
+    auto top = r.removeFromTop (kTopH).reduced (8, 4);
 
+    // Row 1: transport
     auto row1 = top.removeFromTop (30);
     playButton.setBounds (row1.removeFromLeft (70).reduced (0, 2));
     row1.removeFromLeft (8);
-    syncButton.setBounds (row1.removeFromLeft (120));
+    syncButton.setBounds (row1.removeFromLeft (115));
     bpmSlider.setBounds (row1.removeFromLeft (130).reduced (0, 3));
     row1.removeFromLeft (8);
+    songModeButton.setBounds (row1.removeFromLeft (105));
     bpmLabel.setBounds (row1.removeFromLeft (140));
-    posLabel.setBounds (row1.removeFromLeft (300));
     masterSlider.setBounds (row1.removeFromRight (130).reduced (0, 3));
+    posLabel.setBounds (row1.reduced (4, 0));
 
+    // Row 2: pattern shape and paging
     top.removeFromTop (4);
     auto row2 = top.removeFromTop (30);
     rpbLabel.setBounds (row2.removeFromLeft (70));
@@ -335,16 +437,50 @@ void PIGTrackerAudioProcessorEditor::resized()
     lenLabel.setBounds (row2.removeFromLeft (60));
     lenSlider.setBounds (row2.removeFromLeft (100).reduced (0, 2));
     row2.removeFromLeft (16);
+    followButton.setBounds (row2.removeFromLeft (75));
     prevPage.setBounds (row2.removeFromLeft (30).reduced (0, 2));
     pageLabel.setBounds (row2.removeFromLeft (110));
     nextPage.setBounds (row2.removeFromLeft (30).reduced (0, 2));
     row2.removeFromLeft (8);
-    followButton.setBounds (row2.removeFromLeft (75));
     zoomBox.setBounds (row2.removeFromLeft (110).reduced (0, 3));
     kitButton.setBounds (row2.removeFromRight (140).reduced (0, 2));
     statusLabel.setBounds (row2.reduced (8, 0));
 
+    // Row 3: patterns, views, tracker entry
+    top.removeFromTop (4);
+    auto row3 = top.removeFromTop (30);
+    stepTab.setBounds (row3.removeFromLeft (70).reduced (0, 2));
+    trackerTab.setBounds (row3.removeFromLeft (70).reduced (0, 2));
+    row3.removeFromLeft (8);
+    patLabel.setBounds (row3.removeFromLeft (60));
+    patSlider.setBounds (row3.removeFromLeft (90).reduced (0, 2));
+    row3.removeFromLeft (6);
+    newPatButton.setBounds (row3.removeFromLeft (55).reduced (0, 2));
+    row3.removeFromLeft (4);
+    clonePatButton.setBounds (row3.removeFromLeft (60).reduced (0, 2));
+    row3.removeFromLeft (8);
+    octLabel.setBounds (row3.removeFromLeft (60));
+    octSlider.setBounds (row3.removeFromLeft (80).reduced (0, 2));
+    skipLabel.setBounds (row3.removeFromLeft (45));
+    skipSlider.setBounds (row3.removeFromLeft (80).reduced (0, 2));
+
     r.reduce (0, 4);
+
+    // Tracker view: order list on the left, pattern on the right.
+    {
+        auto t = r;
+        auto ord = t.removeFromLeft (kOrderW).withTrimmedLeft (4);
+        auto buttons = ord.removeFromBottom (52);
+        orderList.setBounds (ord.withTrimmedBottom (4));
+        auto b1 = buttons.removeFromTop (26), b2 = buttons;
+        ordInsButton.setBounds (b1.removeFromLeft (b1.getWidth() / 2).reduced (1));
+        ordDelButton.setBounds (b1.reduced (1));
+        ordMinusButton.setBounds (b2.removeFromLeft (b2.getWidth() / 2).reduced (1));
+        ordPlusButton.setBounds (b2.reduced (1));
+        trackerView.setBounds (t.withTrimmedLeft (6).withTrimmedRight (6));
+    }
+
+    // Step view: lane strips on the left, grid on the right.
     auto left = r.removeFromLeft (kStripW);
     stepView.setBounds (r.withTrimmedRight (6));
 

@@ -47,6 +47,22 @@ static std::vector<int> run (PIGTrackerAudioProcessor& p, FakeHost& host, bool s
     return onsets;
 }
 
+static juce::File writeWav (const juce::String& name, const juce::AudioBuffer<float>& b)
+{
+    auto f = juce::File (juce::SystemStats::getEnvironmentVariable ("TMPDIR", "/tmp")).getChildFile (name);
+    f.deleteFile();
+    std::unique_ptr<juce::OutputStream> os (f.createOutputStream().release());
+    juce::WavAudioFormat fmt;
+    auto w = fmt.createWriterFor (os, juce::AudioFormatWriterOptions().withSampleRate (48000).withNumChannels (1).withBitsPerSample (32));
+    if (w) w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
+    return f;
+}
+
+static void clearAll (PIGTrackerAudioProcessor& p)
+{
+    for (int r = 0; r < pt::kMaxRows; ++r) for (int l = 0; l < pt::kMaxLanes; ++l) p.editCell (r, l, [] (pt::Cell& c) { c.clear(); });
+}
+
 int main()
 {
     juce::ScopedJuceInitialiser_GUI init;
@@ -108,9 +124,9 @@ int main()
       if (! ok) { for (int g : got) std::cout << g << " "; std::cout << std::endl; } }
     p.setRowsPerBeat (8);
     { auto got = run (p, host, true, 64 * 6000, { 512 });
-      // At 8 rows/beat the row is half as long, so only 2 of the 3 retriggers fit in it
-      // (IT would need Q on the next row too; see notes/DESIGN.md "Known limits").
-      const std::vector<int> expect8 { 0, 33000, 54000, 56000, 72000 };
+      // At 8 rows/beat the row is half as long; the third retrigger now continues
+      // on the next row via a Q-only cell, so timing is exact.
+      const std::vector<int> expect8 = expectOne;
       check (got == expect8, "8 rows/beat (from original) exact");
       if (got != expect8) { for (int g : got) std::cout << g << " "; std::cout << std::endl; } }
     p.setRowsPerBeat (4);
@@ -123,6 +139,68 @@ int main()
     for (int r = 0; r < p.pattern().rows; ++r) same = same && q.pattern().at (r, 0).note == p.pattern().at (r, 0).note
                                                        && q.pattern().at (r, 0).param == p.pattern().at (r, 0).param;
     check (same, "state save/restore keeps pattern and sample path");
+
+    // Phase 2 -------------------------------------------------------------
+    {
+        PIGTrackerAudioProcessor s; FakeHost h; s.setPlayHead (&h);
+        s.setPlayConfigDetails (0, 2, 48000, 512); s.prepareToPlay (48000, 512);
+        s.loadLaneSample (0, wav);
+        auto hit = [&] (int row, std::function<void (pt::Cell&)> fx = [] (pt::Cell&) {})
+        { s.editCell (row, 0, [fx] (pt::Cell& c) { c.note = 60; c.instrument = 1; fx (c); }); };
+
+        // Song mode: pattern 0 = 16 rows at 4/beat, pattern 1 = 6 rows at 3/beat; order 0,1,0.
+        clearAll (s); s.setPatternRows (16); hit (0);
+        s.newPattern(); clearAll (s); s.setRowsPerBeat (3); s.setPatternRows (6); hit (0); hit (3);
+        s.setOrderPattern (0, 0); s.insertOrder (1); s.setOrderPattern (1, 1); s.insertOrder (2); s.setOrderPattern (2, 0);
+        check (s.song().order == std::vector<int> ({ 0, 1, 0 }), "order list editing gives 0,1,0");
+        s.params.getParameter ("songMode")->setValueNotifyingHost (1.0f);
+        auto got = run (s, h, true, 250000, { 100, 333, 517, 64, 1024 });
+        const std::vector<int> want { 0, 96000, 120000, 144000, 240000 };
+        check (got == want, "song mode plays the order list across patterns with different grids");
+        if (got != want) { for (int g : got) std::cout << g << " "; std::cout << std::endl; }
+
+        // Pattern mode loops the edited pattern only (pattern 1: 2 beats long).
+        s.params.getParameter ("songMode")->setValueNotifyingHost (0.0f);
+        got = run (s, h, true, 100000, { 512 });
+        check (got == std::vector<int> ({ 0, 24000, 48000, 72000, 96000 }), "pattern mode loops the edited pattern");
+
+        // Q on a row without a note continues the note above.
+        s.setEditPattern (0); clearAll (s);
+        hit (0, [] (pt::Cell& c) { c.setRetrig (3); });
+        s.editCell (1, 0, [] (pt::Cell& c) { c.setRetrig (3); });
+        got = run (s, h, true, 6000 * 4, { 512 });
+        check (got == std::vector<int> ({ 0, 3000, 6000, 9000 }), "Q-only row continues retriggering");
+        if (got != std::vector<int> ({ 0, 3000, 6000, 9000 })) { for (int g : got) std::cout << g << " "; std::cout << std::endl; }
+
+        // Pitch: a sample with clicks at frames 0 and 100, played at C-6, has its second click at 50.
+        juce::AudioBuffer<float> two (1, 200); two.clear(); two.setSample (0, 0, 1.0f); two.setSample (0, 100, 1.0f);
+        s.loadLaneSample (0, writeWav ("pig_two.wav", two));
+        clearAll (s); hit (0, [] (pt::Cell& c) { c.note = 72; });
+        got = run (s, h, true, 1000, { 512 });
+        check (got == std::vector<int> ({ 0, 50 }), "note C-6 plays an octave up");
+
+        // Note cut: a long DC sample stops shortly after ^^^.
+        juce::AudioBuffer<float> dc (1, 48000); dc.clear(); for (int i = 0; i < 48000; ++i) dc.setSample (0, i, 0.5f);
+        s.loadLaneSample (0, writeWav ("pig_dc.wav", dc));
+        clearAll (s); hit (0); s.editCell (2, 0, [] (pt::Cell& c) { c.note = pt::kNoteCut; });
+        got = run (s, h, true, 20000, { 512 });
+        check (! got.empty() && got.front() == 0 && got.back() < 12000 + 200, "note cut stops the lane (last sound at " + juce::String (got.empty() ? -1 : got.back()) + ")");
+
+        // Insert/delete row in one channel
+        clearAll (s); hit (4);
+        s.insertRow (2, 0);
+        bool ok = s.pattern().at (5, 0).hasHit() && ! s.pattern().at (4, 0).hasHit();
+        s.deleteRow (2, 0);
+        ok = ok && s.pattern().at (4, 0).hasHit();
+        check (ok, "insert/delete row shifts only that channel");
+
+        // State keeps patterns, order list and the edited pattern
+        juce::MemoryBlock mb2; s.getStateInformation (mb2);
+        PIGTrackerAudioProcessor t; t.setStateInformation (mb2.getData(), (int) mb2.getSize());
+        check (t.song().patterns.size() == 2 && t.song().order == s.song().order
+               && t.song().patterns[1].rowsPerBeat == 3 && t.editPatternIndex() == s.editPatternIndex(),
+               "state keeps patterns, order list and edited pattern");
+    }
 
     // Default kit and beat: audible and not clipping.
     {
@@ -147,13 +225,22 @@ int main()
         PIGTrackerAudioProcessor d;
         d.editCell (5, 1, [] (pt::Cell& c) { c.note = 60; c.instrument = 2; c.volume = 40; c.setDelay (3); });
         d.editCell (14, 1, [] (pt::Cell& c) { c.note = 60; c.instrument = 2; c.volume = 64; c.setRetrig (2, 3); });
-        std::unique_ptr<juce::AudioProcessorEditor> ed (d.createEditor());
-        auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
-        auto png = wav.getSiblingFile ("pig_editor.png");
-        png.deleteFile();
-        juce::FileOutputStream fos (png);
-        juce::PNGImageFormat().writeImageToStream (img, fos);
-        std::cout << "      editor snapshot: " << png.getFullPathName() << std::endl;
+        d.editCell (16, 3, [] (pt::Cell& c) { c.note = pt::kNoteCut; });
+        d.editCell (15, 1, [] (pt::Cell& c) { c.setRetrig (2, 3); });
+        auto snapshot = [&] (int view, const char* name)
+        {
+            d.viewMode = view;
+            std::unique_ptr<juce::AudioProcessorEditor> ed (d.createEditor());
+            auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+            auto png = wav.getSiblingFile (name);
+            png.deleteFile();
+            juce::FileOutputStream fos (png);
+            juce::PNGImageFormat().writeImageToStream (img, fos);
+            std::cout << "      editor snapshot: " << png.getFullPathName() << std::endl;
+        };
+        snapshot (0, "pig_editor.png");
+        snapshot (1, "pig_tracker.png");
+        std::unique_ptr<juce::AudioProcessorEditor> ed;
         ed.reset();
         std::cout << "      editor deleted" << std::endl;
     }
