@@ -1,9 +1,13 @@
-# PIGTracker design
+# BlastTracker design
 
 A JUCE drum-machine plugin (VST3 + AU, macOS) for practising, developing and
-composing alongside GuitarPIG. "PIGTracker" is a working name: it lives in
-`PIGTracker.jucer` (`name=`) and the code only uses `JucePlugin_Name`, so a
-rename is one edit plus renaming the .jucer file.
+composing alongside GuitarPIG. Renamed from the placeholder "PIGTracker" on
+2026-12-07. The name lives in `BlastTracker.jucer` (`name=`); the code uses
+`JucePlugin_Name`. Kept on purpose so old REAPER projects still load: the plugin
+codes `Ptrk`/`Manu`, the C++ class names, the repo folder, and the saved-state
+root tag `PIGTrackerState`. Direction: apply real drums' dynamics to novel and
+impossible sounds (see bot2's playbook). The full .it tracker will be
+BlastTracker II (libopenmpt).
 
 ## Core idea: one pattern, two views
 
@@ -57,7 +61,7 @@ rename is one edit plus renaming the .jucer file.
   positions are worked out from the host position every block, so loops and
   jumps work in song mode too, and patterns may have different lengths and
   rows per beat.
-- Test: `Tests/run_engine_test.sh` (after building "PIGTracker - Shared Code"
+- Test: `Tests/run_engine_test.sh` (after building "BlastTracker - Shared Code"
   Debug) drives the real processor with a fake host clock and an impulse
   sample and checks every hit lands on the exact sample frame.
 
@@ -107,6 +111,6 @@ rename is one edit plus renaming the .jucer file.
 
 ## Build notes
 
-- `~/dev/JUCE/Projucer.app/Contents/MacOS/Projucer --resave PIGTracker.jucer`
+- `~/dev/JUCE/Projucer.app/Contents/MacOS/Projucer --resave BlastTracker.jucer`
   regenerates `Builds/` and `JuceLibraryCode/` (both git-ignored).
 - Build from `Builds/MacOSX` with `-derivedDataPath "$PWD/DerivedData"`.

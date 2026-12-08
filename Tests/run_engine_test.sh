@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Builds the shared-code library first (xcodebuild "PIGTracker - Shared Code"), then:
+# Builds the shared-code library first (xcodebuild "BlastTracker - Shared Code"), then:
 set -e
 cd "$(dirname "$0")/.."
 OUT="${TMPDIR:-/tmp}/pig_engine_test"
@@ -9,7 +9,7 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcrun clang++ -std=c++2
   -DJucePlugin_Build_AAX=0 -DJucePlugin_Build_Standalone=0 -DJucePlugin_Build_Unity=0 -DJucePlugin_Build_LV2=0 \
   -DJUCE_MODULE_AVAILABLE_juce_audio_utils=1 -DJUCE_MODULE_AVAILABLE_juce_gui_extra=1 \
   -include JuceLibraryCode/JucePluginDefines.h -IJuceLibraryCode -I../../JUCE/modules -mmacosx-version-min=12 \
-  Tests/EngineTest.cpp Builds/MacOSX/build/Debug/libPIGTracker.a \
+  Tests/EngineTest.cpp Builds/MacOSX/build/Debug/libBlastTracker.a \
   -framework Accelerate -framework AudioToolbox -framework AudioUnit -framework Cocoa -framework CoreAudio \
   -framework CoreAudioKit -framework CoreMIDI -framework DiscRecording -framework Foundation -framework IOKit \
   -framework Metal -framework MetalKit -framework QuartzCore -framework Security -framework WebKit \
