@@ -12,8 +12,8 @@ def load(name='anechoic', layers=(1, 2, 3, 4, 5)):
         for r, x in enumerate(X):
             y = resample_poly(np.concatenate([x, np.zeros(4410)]), 1, 10)[:N]; y = sosfiltfilt(butter(3, [22, 1000], 'bandpass', fs=R, output='sos'), y); H.append(dict(layer=l, rep=r, y=y, rms=np.sqrt((PRE(y) ** 2).sum())))
     return H
-def cols(p, f, d, B, m, sh=None):
-    t0, w, g = p; F, D = E.pulse(N, R, LEAD + t0 / 1e3, w / 1e3); Z, P = E.body(F, R, f, d, 10 ** (g / 20), B, m, 2, np.ones(len(f)) if sh is None else sh)
+def cols(p, f, d, B, m, sh=None, fall=0.):
+    t0, w, g = p; F, D = E.pulse(N, R, LEAD + t0 / 1e3, w / 1e3); Z, P = E.body(F, R, f, d, 10 ** (g / 20), B, m, 2, np.ones(len(f)) if sh is None else sh, fall)
     A = np.concatenate([Z.real, Z.imag, [F / 300, D / 3e5]]); return A, P
 def solve(h, A, ridge=1e-5):
     Q = PRE(A).T; y = PRE(h['y']); G = Q.T @ Q; c = np.linalg.solve(G + ridge * np.trace(G) / len(G) * np.eye(len(G)), Q.T @ y); r = (y - Q @ c) / h['rms']; return c, r

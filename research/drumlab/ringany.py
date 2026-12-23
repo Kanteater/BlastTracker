@@ -20,10 +20,10 @@ def data(s, H, name, lo, hi, R, dur):
 def basis(h, f, d, b): t = h['t'] + h['sh']; Z = np.exp((-np.asarray(d)[:, None] + 2j * np.pi * np.asarray(f)[:, None]) * t + 2j * np.pi * (np.asarray(b) * f)[:, None] * h['ph']) * (h['W'] * h['up']); return np.concatenate([Z.real, -Z.imag])
 def amps(h, f, d, b, lam=1e-3): Q = basis(h, f, d, b); G = Q @ Q.T; c = np.linalg.solve(G + lam * np.diag(np.diag(G)), Q @ h['y']); return c, h['y'] - c @ Q
 if __name__ == '__main__':
-    t0 = time.time(); name, n = sys.argv[1], int(sys.argv[2]); one = len(sys.argv) > 3; s, H = pickle.load(open(f'{kicks.OUT}/thump_{name}.pkl', 'rb')); s.lp = LP; lo, hi, R, dur, kmax = BANDS[n]; X = data(s, H, name.split('_')[0] + '24', lo, hi, R, dur); A = [h for h in X if h['rep'] % 2 == 0]; U = [h for h in X if h['rep'] % 2]
-    if one: kmax = max(6, kmax * 2 // 3)          # and no bending tones: one single hit can't tell which ones bend
+    t0 = time.time(); name, n = sys.argv[1], int(sys.argv[2]); one = len(sys.argv) > 3; s, H = pickle.load(open(f'{kicks.OUT}/thump_{name}.pkl', 'rb')); s.lp = getattr(s, 'lp', None) or LP; lo, hi, R, dur, kmax = BANDS[n]; X = data(s, H, name.split('_')[0] + '24', lo, hi, R, dur); A = [h for h in X if h['rep'] % 2 == 0]; U = [h for h in X if h['rep'] % 2]
+    if one: kmax = max(6, kmax * 2 // 3)          # and no bending tones: one single hit can't tell which ones bend, unless the bend is a big one with its own fall time
     slow = 1.5 / dur          # no tone may ring much longer than the stretch it was measured on: such tones were hiss, and rang on as a ping
-    T = A[::max(1, len(A) // 9)]; F, Dm, Bn = [q.ravel() for q in np.meshgrid(np.arange(np.log(lo), np.log(hi), .006 if lo > 100 else .02), np.array([60, 120, 220, 400, 700, 1200]) * (.4 if lo < 100 else 1.) / 8.686, [0.] if one else [0., 1.], indexing='ij')]; F = np.exp(F); Dm = np.maximum(Dm, slow * 1.02); f, d, b = np.zeros(0), np.zeros(0), np.zeros(0); log = []; pre = []
+    T = A[::max(1, len(A) // 9)]; F, Dm, Bn = [q.ravel() for q in np.meshgrid(np.arange(np.log(lo), np.log(hi), .006 if lo > 100 else .02), np.array([60, 120, 220, 400, 700, 1200]) * (.4 if lo < 100 else 1.) / 8.686, [0.] if one and not s.fall else [0., 1.], indexing='ij')]; F = np.exp(F); Dm = np.maximum(Dm, slow * 1.02); f, d, b = np.zeros(0), np.zeros(0), np.zeros(0); log = []; pre = []
     for h in T: Q = basis(h, F, Dm, Bn); a, z = Q[:len(F)], Q[len(F):]; pre.append((a, z, (a ** 2).sum(1), (z ** 2).sum(1), (a * z).sum(1)))
     err = lambda S: 100 * np.mean([(amps(h, f, d, b)[1] ** 2).sum() for h in S]) if S else np.nan
     while len(f) < kmax and time.time() - t0 < 30:

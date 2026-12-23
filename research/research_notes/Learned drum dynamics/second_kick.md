@@ -1,5 +1,7 @@
 # Second kick: a muffled one (Big Rusty dampened 24", close mic), 2026-12-23
 
+**User's verdict on "side by side 2": the full copy is "very very close", the one-hit copy "not quite so much so", but "actually a pretty believable sound". Led to the kick settings, see `one_sample_kicks.md`.**
+
 ## Third version: noisy takes left out (newest)
 **User's test of the second try** (`Kick copy test 5 (muffled).html`): **4 of 12 found.** Full copy 0 of 6 (taken for the real drum every time), one-hit copy 4 of 6 (missed at strengths 9 and 11).
 What misled them: a "glitchy kind of fluttering" in the fade of many REAL hits, worst in pairs 5 and 3. Told apart side by side, they find the full copy better than the real drum at strength 9 and lower. "We're very close already."

@@ -9,11 +9,11 @@ from scipy.signal import butter, sosfiltfilt
 SR = 44100; LOW = butter(3, 1300, fs=SR, output='sos'); LEAD = 400 / SR; NB = [(200, 400), (400, 700), (700, 1200), (1200, 2000), (2000, 3000), (3000, 4200), (4200, 5800), (5800, 8000), (8000, 11000), (11000, 16000)]; HOP = 22; DT = HOP / SR; NE = 1400          # length of the noise envelopes (0.7 s)
 T = np.array([0, 1, 2, 3, 4, 5, 6, 8, 10, 13, 17, 22, 30, 40, 55, 75, 100, 140, 200]) / 1e3
 def cols(s, p, n, sr=SR, lead=LEAD):
-    t0, w, g = p; F, D = E.pulse(n, sr, lead + t0 / 1e3, w / 1e3); a = 10 ** (g / 20); Z, P = E.body(F, sr, s.f, s.d, a, s.B, s.m, 1, s.sh)
+    t0, w, g = p; F, D = E.pulse(n, sr, lead + t0 / 1e3, w / 1e3); a = 10 ** (g / 20); Z, P = E.body(F, sr, s.f, s.d, a, s.B, s.m, 1, s.sh, getattr(s, 'fall', 0.))
     F, D = [sosfiltfilt(LOW, q) for q in (F, D)]                                  # the push was fitted up to 1 kHz: no treble from its corners
     return a * np.concatenate([Z.real, Z.imag, [F / 300, D / 3e5]]), P
-def tones(s, p, n, dc=0., **k):
-    A, _ = cols(s, p, n, **k); y = (s.c[0] + s.u(p) * s.c[1] + dc) @ A; lp = getattr(s, 'lp', None); return sosfiltfilt(butter(3, lp, fs=SR, output='sos'), y) if lp else y          # lp: the thump only answers for what is below this
+def tones(s, p, n, dc=0., raw=False, **k):          # raw: before the clipper (samples recorded too hot, overdrive.py)
+    A, _ = cols(s, p, n, **k); y = (s.c[0] + s.u(p) * s.c[1] + dc) @ A; lp = getattr(s, 'lp', None); y = sosfiltfilt(butter(3, lp, fs=SR, output='sos'), y) if lp else y; return y if raw or not getattr(s, 'clip', 0) else np.clip(y, -s.clip, s.clip)          # lp: the thump only answers for what is below this
 def env(x): o = []; [o.append((lambda y: y[:len(y) // HOP * HOP].reshape(-1, HOP).mean(1))(core.bp(x, SR, lo, hi, 4) ** 2)) for lo, hi in NB]; return np.array(o)
 def slots(e, c0): c = c0 / DT; return np.array([e[..., int(c + a / DT):max(int(c + a / DT) + 1, int(c + b / DT))].mean(-1) for a, b in zip(T[:-1], T[1:])]).T
 def shape(w, r1, r2, mix, n=NE):

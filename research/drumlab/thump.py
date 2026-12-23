@@ -1,6 +1,6 @@
 """Step 1 for ANY kick: the thump (25-1000 Hz). Finds the shared tones, the beater's contact time rule, each hit's force, and whether the drum bends.
 python thump.py <recording set> <train: comma list of strengths, or one:STRENGTH:REPEAT> <bend|flat> <number of tones> <out>     -> ../out/kicks/thump_<out>.pkl
-Fitted on every second repeat, judged on the others.  With one:14:0 only that single hit is used, and the bend's curve is borrowed from the first kick.  Force scale: the hardest strength is -17 dB, like the first kick."""
+Fitted on every second repeat, judged on the others.  With one:14:0 only that single hit is used, and the bend's curve is borrowed from the first kick (or give curve=.40 after the seconds, 0 = find it). More options: fall=70 for a bend with its own fall time (808s, processed samples), start=70 first guess of the bend, upto=900 Hz the thump answers for.  Force scale: the hardest strength is -17 dB, like the first kick."""
 import sys, pickle, time, numpy as np, core, kicks, copy_tones as ct
 from onepatch import Line
 from refine import add_tone
@@ -15,7 +15,7 @@ if __name__ == '__main__':
     if one: l1, r1 = [int(q) for q in tr.split(':')[1:]]; A = [h for h in H if h['layer'] == l1 and h['rep'] == r1]
     else: tl = [int(q) for q in tr.split(',')]; A = [h for h in H if h['layer'] in tl and h['rep'] % 2 == 0]
     T = A if len(A) < 12 else A[::max(1, len(A) // 9)]; y = sum(np.abs(np.fft.rfft(h['y'][int(.03 * R):] / h['rms'], 16384)) ** 2 for h in A); fq = np.fft.rfftfreq(16384, 1 / R); k = (fq > 25) & (fq < 120); f0 = fq[k][y[k].argmax()]
-    s = Line(dict(f=np.array([f0]), d=np.array([18.]), B=1. if kind == 'bend' else 0., m=.76), 'all' if kind == 'bend' else 'none'); s.line = False; s.mlock = .74 if one else None; s.gains(T); grid = np.array([(a, b) for a in np.geomspace(28, 1000, 85) for b in (8, 20, 45, 90, 170, 300)])
+    opt = {k: float(v) for k, v in (q.split('=') for q in sys.argv[7:])}; b0 = opt.get('start', 1.); s = Line(dict(f=np.array([f0]), d=np.array([18.]), B=b0 if kind == 'bend' else 0., m=.76), 'all' if kind == 'bend' else 'none'); s.line = False; s.mlock = opt.get('curve', .74 if one else 0) or None; s.fall = opt.get('fall', 0.); s.lp = opt.get('upto'); s.gains(T); grid = np.array([(a, b) for a in np.geomspace(28, 1000, 85) for b in (8, 20, 45, 90, 170, 300)])
     while len(s.f) < kmax and time.time() - t < .55 * lim:
         q = add_tone(s, T, grid); j = q.argmax(); s.f, s.d, s.sh = np.append(s.f, grid[j, 0]), np.append(s.d, grid[j, 1]), np.append(s.sh, 1. if kind == 'bend' else 0.); s.gains(T)
         if len(s.f) % 3 == 0:
@@ -36,8 +36,8 @@ if __name__ == '__main__':
         print(f'{name} {kind}: {len(s.f)} tones, bend {s.B:.2f} curve {s.m:.2f}, contact {s.rule[0]:.1f} + {s.rule[1]:.3f}/force ms = {s.width(g[0]):.1f} soft to {s.width(g[-1]):.1f} hard | left over % by strength, fitted ' + ' '.join(f'{left(s, [h for h in A if h["layer"] == l]):.0f}' for l in LV) + ' | unseen ' + ' '.join(f'{left(s, [h for h in U if h["layer"] == l]):.0f}' for l in LV) + f' ({time.time() - t:.0f}s)')
         print('  force by strength ' + ' '.join(f'{q:.1f}' for q in g))
     else:
-        h = A[0]; d = h['p'][2] - TOP; h['p'][2] = TOP; s.B *= 10 ** (2 * s.m * d / 20); s.gains(A)          # this hit counts as force -17
-        print(f'{name} one hit {kind}: {len(s.f)} tones, bend {s.B:.2f} curve {s.m:.2f}, contact {h["p"][1]:.1f} ms, force {h["p"][2]:.1f} | left over {left(s, A):.1f}% ({time.time() - t:.0f}s)')
+        h = A[0]; d = h['p'][2] - TOP; h['p'][2] = TOP; own = ' own fall %.0f/s' % s.fall if s.fall else ''; s.B *= 10 ** (2 * s.m * d / 20); s.gains(A)          # this hit counts as force -17
+        print(f'{name} one hit {kind}: {len(s.f)} tones, bend {s.B:.2f} curve {s.m:.2f}{own}, contact {h["p"][1]:.1f} ms, force {h["p"][2]:.1f} | left over {left(s, A):.1f}% ({time.time() - t:.0f}s)')
     o = np.argsort(s.f); print('  Hz/fade dB per s: ' + ' '.join(f'{s.f[i]:.0f}/{8.686 * s.d[i]:.0f}' for i in o)); P = np.sqrt(1 + s.B * np.array([1e-4, 1e-3, 1e-2]) ** s.m)
     for h in H: h.pop('A', None)
     pickle.dump((s, [{k: h[k] for k in ('layer', 'rep', 'p')} for h in H if not one or any(h is a for a in A)]), open(f'{kicks.OUT}/thump_{out}.pkl', 'wb'))
