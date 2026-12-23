@@ -31,7 +31,7 @@ For scale: real hardest hits differ from each other by 1.4 / 0.8 dB, and a copy 
 4. Half is the best share on both drums separately, so it wasn't picked to suit one of them. Still only two drums.
 
 ## Second use: the JMIND kick at 80% (muffled, half)
-Page: `research/listen/JMIND kick placed at 80 percent.html`, everything by velocity, against the earlier copy (sample = hardest, full setting). **User's verdict: pending.**
+Page: `research/listen/JMIND kick placed at 80 percent.html`, everything by velocity, against the earlier copy (sample = hardest, full setting). **User's verdict:** "this is great and working more or less how i imagined."
 Built with `anykick.py one jmind_one muffled at80 1 4.2`, then `crush_fit.py jmind jmind_one_at80 13150 8 jmind_crush_at80`; page `velocity_page.py`; checks `strengths.py`.
 
 | velocity | slap 2-4 kHz against the lows, earlier | now | share of the first 80 ms at the ceiling, earlier | now |
@@ -45,7 +45,9 @@ A clipped sample needed two extra rules for hits above its own spot (`anykick.ha
 1. **Match the drum before the ceiling, not after.** The thump is already at the ceiling and can't get louder, so matching the clipped result blew up the ringing tones instead. Below 200 Hz nothing is corrected at all.
 2. **Hold the bend at the sample's own amount above its spot.** The low ringing tones were learned around that exact pitch drop; with a stronger bend they stop fitting and drown the thump. So for clipped samples harder hits do not bend more. Below the spot the bend shrinks as before.
 
-The peak stays at the ceiling from 70% up, so the hardest hits get denser and brighter, not louder. If accents should stand out more, that is the plugin's separate volume curve.
+**How much of this is specific to JMIND?** No rule looks for this sample, but the whole route for clipped samples was built on it and has met no other. Given by hand: the start point (4.29 ms, to skip the tick), "clipped", rate and bits from the file, and the first guesses for bend and fall in `anysound.sh` (start=73, fall=68, drive 2.5). Unruly and SM Drums needed none of the clipped rules. Next proof: a sample it has never seen, with nothing adjusted.
+
+The peak stays at the ceiling from about 60% up, so the hardest hits get denser and brighter, not louder. If accents should stand out more, that is the plugin's separate volume curve.
 
 ## Limits
 - One hit per place. Real strengths were used, so this shows what happens when the user places the sample correctly; a wrong guess is not tested.
