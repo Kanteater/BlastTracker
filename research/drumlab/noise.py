@@ -6,7 +6,7 @@ from scipy.optimize import least_squares
 from onepatch import Line; from patch import Patch                       # needed to open saved patches
 sys.modules["__main__"].Line = Line; sys.modules["__main__"].Patch = Patch
 from scipy.signal import butter, sosfiltfilt
-SR = 44100; LOW = butter(3, 1300, fs=SR, output='sos'); LEAD = 400 / SR; NB = [(200, 400), (400, 700), (700, 1200), (1200, 2000), (2000, 3000), (3000, 4200), (4200, 5800), (5800, 8000), (8000, 11000), (11000, 16000)]; HOP = 22; DT = HOP / SR
+SR = 44100; LOW = butter(3, 1300, fs=SR, output='sos'); LEAD = 400 / SR; NB = [(200, 400), (400, 700), (700, 1200), (1200, 2000), (2000, 3000), (3000, 4200), (4200, 5800), (5800, 8000), (8000, 11000), (11000, 16000)]; HOP = 22; DT = HOP / SR; NE = 1400          # length of the noise envelopes (0.7 s)
 T = np.array([0, 1, 2, 3, 4, 5, 6, 8, 10, 13, 17, 22, 30, 40, 55, 75, 100, 140, 200]) / 1e3
 def cols(s, p, n, sr=SR, lead=LEAD):
     t0, w, g = p; F, D = E.pulse(n, sr, lead + t0 / 1e3, w / 1e3); a = 10 ** (g / 20); Z, P = E.body(F, sr, s.f, s.d, a, s.B, s.m, 1, s.sh)
@@ -15,11 +15,13 @@ def cols(s, p, n, sr=SR, lead=LEAD):
 def tones(s, p, n, dc=0., **k): A, _ = cols(s, p, n, **k); return (s.c[0] + s.u(p) * s.c[1] + dc) @ A
 def env(x): o = []; [o.append((lambda y: y[:len(y) // HOP * HOP].reshape(-1, HOP).mean(1))(core.bp(x, SR, lo, hi, 4) ** 2)) for lo, hi in NB]; return np.array(o)
 def slots(e, c0): c = c0 / DT; return np.array([e[..., int(c + a / DT):max(int(c + a / DT) + 1, int(c + b / DT))].mean(-1) for a, b in zip(T[:-1], T[1:])]).T
-def shape(w, r1, r2, mix, n=420):
+def shape(w, r1, r2, mix, n=NE):
     """Band energy over time after contact: push squared -> two fades. w in s, rates in 1/s."""
-    t = np.arange(n) * DT; F = np.where(t < w, np.sin(np.pi * np.clip(t / w, 0, 1)) ** 3, 0); F /= F.sum(); k = np.exp(-r1 * t) + mix * np.exp(-r2 * t); return np.convolve(F, k)[:n]
-TICK = np.exp(-np.arange(420) * DT / .0007)                                     # the beater's surface touching first
-def band(q, g, w): return 10 ** ((q[0] + q[1] * (g + 22)) / 10) * shape(w, np.exp(q[2]), np.exp(q[3] + q[5] * (g + 22) / 10), 10 ** (q[4] / 10)) + 10 ** ((q[6] + q[7] * (g + 22)) / 10) * TICK
+    t = np.arange(n) * DT; F = np.where(t < w, np.sin(np.pi * np.clip(t / w, 0, 1)) ** 3, 0); F /= F.sum(); k = np.exp(-r1 * t) + mix * np.exp(-r2 * t); m = int(.03 / DT); return np.convolve(F[:m], k)[:n]
+TICK = np.exp(-np.arange(NE) * DT / .0007)                                     # the beater's surface touching first
+def early(e): return core.db((e * np.diff(T))[..., T[:-1] < .06].sum(-1))                     # energy of the first 60 ms, dB
+def curve(q, g): return q[8] * np.clip(g + 22, -21, 6) ** 2 if len(q) > 8 else 0.        # optional gentle curve on top of the straight line
+def band(q, g, w): return 10 ** ((q[0] + curve(q, g) + q[1] * (g + 22)) / 10) * shape(w, np.exp(q[2]), np.exp(q[3] + q[5] * (g + 22) / 10), 10 ** (q[4] / 10)) + 10 ** ((q[6] + curve(q, g) + q[7] * (g + 22)) / 10) * TICK
 def knock(x, c): y = core.bp(x, SR, 400, 1100, 3) ** 2; i = int(c * SR); return core.db(np.array([y[i:i + int(.012 * SR)].mean(), y[i + int(.012 * SR):i + int(.05 * SR)].mean()]))
 def real(layers=(1, 2, 3, 4, 5), name='anechoic'):
     R = []

@@ -1,4 +1,4 @@
-"""Copies against real hits.  python judge.py <patch> : features by strength, spread between repeats, and distance compared with real repeats."""
+"""Copies against real hits.  python judge.py <patch, or kick2> : features by strength, spread between repeats, and distance compared with real repeats."""
 import sys, time, numpy as np, core, render as rd, noise as nz
 def speed(y):                                                                  # same as kick_compare.speed
     s = np.concatenate([y[:30] * np.hanning(60)[30:], np.zeros(994)]); P = np.abs(np.fft.rfft(s)) ** 2; f = np.fft.rfftfreq(1024, 1e-3); k = (f > 15) & (f < 250); return float((P[k] * f[k]).sum() / P[k].sum())
@@ -8,7 +8,7 @@ def feat(x):
 def dist(a, b):                                                                # band and time map, loudness taken out, dB
     d = a - b; ok = np.isfinite(d); d = d[ok]; return np.sqrt(((d - np.median(d)) ** 2).mean()) if ok.sum() > 8 else np.nan
 if __name__ == '__main__':
-    t = time.time(); s, H, v = rd.load(sys.argv[1], *([(3, 5)] if sys.argv[1] == 'lo' else [])); X = nz.real(); rng = np.random.default_rng(5); lay = [int(c) for c in sys.argv[2]] if len(sys.argv) > 2 else range(1, 6)
+    t = time.time(); s, H, v = __import__('kick2').load() if sys.argv[1] == 'kick2' else rd.load(sys.argv[1], *([(3, 5)] if sys.argv[1] == 'lo' else [])); X = nz.real(); rng = np.random.default_rng(5); lay = [int(c) for c in sys.argv[2]] if len(sys.argv) > 2 else range(1, 6)
     print(f"variation: {len(v.pat)} linked patterns hold {100 * v.explained:.0f}% ; noise band variation kept {np.round(v.band, 2)}; force spread {v.force:.1f} dB; marks {np.round(v.mark, 1)}")
     for l in lay:
         R = [feat(h['x']) for h in X if h['layer'] == l]; g = [h['p'][2] for h in H if h['layer'] == l]; n = len(X[0]['x'])
