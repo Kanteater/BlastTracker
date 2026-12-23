@@ -15,7 +15,7 @@ class Ring:
     def wave(r, A, p, P, n, sr=SR, bend=True):
         """A = (shared sizes, this hit's departures): complex size of every tone at first contact. The ring builds up while the push lasts;
         departures fade in from 8 to 38 ms, because real repeats start almost alike and drift apart later."""
-        c = LEAD + p[0] / 1e3; t = np.arange(n) / sr - c; i = t >= 0; F, _ = rd.E.pulse(n, sr, c, p[1] / 1e3); up = np.cumsum(F)[i] / sr; ph = np.cumsum(P - 1) / sr; ph = (ph - ph[np.argmax(i)])[i] if bend else 0 * t[i]; y = np.zeros(n); late = np.sin(np.pi / 2 * np.clip((t[i] - .008) / .03, 0, 1)) ** 2
+        c = LEAD + p[0] / 1e3; t = np.arange(n) / sr - c; i = t >= 0; F, _ = rd.E.pulse(n, sr, c, p[1] / 1e3); up = np.cumsum(F)[i] / sr; ph = np.cumsum(P - 1) / sr; ph = (ph - ph[np.argmax(i)])[i] if bend else 0 * t[i]; y = np.zeros(n); wt = getattr(r, 'wait', (.008, .03)); late = np.sin(np.pi / 2 * np.clip((t[i] - wt[0]) / wt[1], 0, 1)) ** 2
         for a in np.array_split(np.arange(len(r.f)), 8):
             Z = np.exp((-r.d[a, None] + 2j * np.pi * r.f[a, None]) * t[i] + 2j * np.pi * (r.b[a] * r.f[a])[:, None] * ph); y[i] += np.real(A[0][a] @ Z) + late * np.real(A[1][a] @ Z)
         y[i] *= up; return y
@@ -27,7 +27,8 @@ def rules(r, layers=(2, 3, 4, 5)):
     r.amt = np.array([[np.sqrt((np.abs(e[:, k]) ** 2).mean() / np.mean([(np.abs(q[:, k]) ** 2).mean() for q in E])) for k in [(r.f >= a) & (r.f < b) for a, b in zip(CUT[:-1], CUT[1:])]] for e in E]); r.grp = np.searchsorted(CUT, r.f, 'right') - 1          # how much each range varies at each strength
     E = np.concatenate([e / r.amt[i][r.grp] for i, e in enumerate(E)]); U, D, V = np.linalg.svd(E / np.sqrt(len(E)), full_matrices=False); r.pat = D[:, None] * V
 def draw(r, g, rng, vary=1.):
-    q = rng if vary else np.random.default_rng(77); n = len(r.pat); amt = np.array([np.interp(g, MARK, a) for a in r.amt.T])[r.grp]; return r.size(g, (vary or 1.) * amt * (((q.standard_normal(n) + 1j * q.standard_normal(n)) / np.sqrt(2)) @ r.pat))          # vary 0 = one frozen hit
+    if hasattr(r, 'mix'): return r.mixed(g, rng, vary)                               # one-hit copies: anykick.Ring.mixed
+    q = rng if vary else np.random.default_rng(77); n = len(r.pat); amt = np.array([np.interp(g, getattr(r, 'mark', MARK), a) for a in r.amt.T])[r.grp]; return r.size(g, (vary or 1.) * amt * (((q.standard_normal(n) + 1j * q.standard_normal(n)) / np.sqrt(2)) @ r.pat))          # vary 0 = one frozen hit
 def levels(x, p): return nz.slots(nz.env(x), LEAD + p[0] / 1e3)
 def fit_noise(s, r, X, layers=(2, 3, 4, 5)):
     """Noise = the energy the thump and the ring don't cover, per band and moment (never less than 3% of the real energy)."""
@@ -87,7 +88,8 @@ _hit = rd.hit; RING = None
 def hit(s, v, g, rng, vary=1., dur=.6, parts=False, bend=1., tex=0, ring=1., noise=1., split=False):
     """Same call as render.hit, with the ring added. ring / noise = volume of those parts."""
     y, z = _hit(s, v, g, rng, vary, dur, True, bend, tex); up = 10 ** (np.interp(g, *s.lift) / 20) if hasattr(s, 'lift') else 1.; y, z = y * up, z * up; n = len(y); p = (0., float(s.width(g)), g); B = s.B; s.B = B * bend; _, P = nz.cols(s, p, n); s.B = B
-    q = RING.wave(draw(RING, g, rng, vary), p, P, n, bend=bend > 0) * up
+    r = getattr(s, 'ring', None) or RING; q = r.wave(draw(r, g, rng, vary), p, P, n, bend=bend > 0) * up
+    if hasattr(s, 'eq'): y, q = [s.eq(o, g) for o in (y, q)]
     return (y, q, z) if split else (y + ring * q, noise * z) if parts else y + ring * q + noise * z
 def load():
     """Opens the fitted kick and makes render, judge and the pages use this version."""
