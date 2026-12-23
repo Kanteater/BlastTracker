@@ -17,7 +17,7 @@ one strength-4 copy in that test was 6 dB too strong above 2 kHz and 10 dB above
 - With every hit lined up on its own start, the average is within about 1 dB in all bands above 1.2 kHz at strengths 3-5. `slap.py` lines up less exactly, so it reads a bit high at strength 4.
 - Still off: 200-400 Hz about 4 dB too strong in the first 30 ms at strengths 2-3; strength 5 thump speed 6% low; strength 1 weak.
 - Tried and dropped: letting the noise build up more slowly (no gain).
-- New page `research/listen/Kick copy test 3.html`: 10 pairs, 8 of them hard, real hits not used in the last test, plus a slap amount comparison. **Verdict pending.**
+- New page `research/listen/Kick copy test 3.html`: 10 pairs, 8 of them hard, real hits not used in the last test, plus a slap amount comparison. **User's verdict (2026-12-23): slap "way closer", 6 of 10 found, 8 of the 10 pairs being hard hits.** They paused here to talk about what to do with the engine.
 - Order: `ring.py 0..5`, `ring_shared.py 0..5`, `kick2.py fit`, `kick2.py match`, `slap.py 45`, `judge.py kick2`, `judge2.py`, `copy_page.py` (needs page 2's file for the old clips).
 
 ## Second try, after the user's first blind test (it corrects the first try below)
