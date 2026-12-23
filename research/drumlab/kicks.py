@@ -1,0 +1,39 @@
+"""Measure every kick recording.  python kicks.py            -> all, one process each, results in ../out/kicks/*.pkl
+                                  python kicks.py <name>     -> one"""
+import sys, os, re, glob, pickle, subprocess, warnings; import numpy as np
+HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE); warnings.filterwarnings('ignore'); import core
+KITS = os.path.expanduser('~/dev/PluginMakin2/DrumKits'); OUT = os.path.join(HERE, '..', 'out', 'kicks')
+def anech(g):
+    O = ['pp', 'p', 'mf', 'f', 'ff']
+    return [(p, O.index(os.path.basename(p)[:-4].split('_')[-1]) + 1, i) for i, p in enumerate(sorted(glob.glob(f'{KITS}/DynamicPercussion/DynamicPercussionDataset/BD/{g}/**/*.wav', recursive=True)))]
+def vlrr(pat): return [(p, *map(int, re.search(r'vl(\d+)_rr(\d+)', p).groups())) for p in sorted(glob.glob(f'{KITS}/{pat}', recursive=True))]
+def naked(code):
+    N = f'{KITS}/NakedDrums/Wilkinson Audio/Naked Drums'; T = open(f'{N}/Data/file/{code}.txt').read(); o = []
+    for i, c in re.findall(r'#define \$CODE_(\d+) (\w+)', T):
+        i = int(i) - 1; o += [(p, i % 5 + 1, i // 5 + 1) for p in glob.glob(f'{N}/Samples/*-{c}.flac')]
+    return o
+def sm(): return [(p, int(os.path.basename(p)[:2]), int(re.search(r'RR(\d+)', p).group(1))) for p in glob.glob(f'{KITS}/SMDrums/Samples/SMDrum Stereo (Samples)/Kik_Stereo/RR*/*.wav')]
+SETS = dict(anechoic=lambda: anech('BD_REG'), anechoic_damped=lambda: anech('BD_DAMP'), rusty24=lambda: vlrr('BigRustyDrums/Samples/kick_24/kick/kick/k_vl*.flac'),
+            rusty24_open=lambda: vlrr('BigRustyDrums/Samples/kick_24_nodamp/kick/kick/*vl*.flac'),     # rusty24 is the DAMPENED drum, this is the same drum undampened
+            unruly20=lambda: vlrr('UnrulyDrums/Samples/k20/in/**/kick_clean_vl*.flac'), unruly20_out=lambda: vlrr('UnrulyDrums/Samples/k20/out/**/kick_clean_vl*.flac'),
+            naked=lambda: naked('TEQT'), naked_sub=lambda: naked('FHW3'), sm=sm)
+def measure(name):
+    H = []
+    for p, layer, rep in SETS[name]():
+        r = core.basics(p); o = core.features(r); o.update(layer=layer, rep=rep, path=os.path.relpath(p, KITS), slow=r['slow'], noise_rms=r['noise_rms'], M=r['M'], N=r['N'], sr=r['sr']); H.append(o)
+    H = [h for h in H if h['clip'] <= 2]; top = max(h['level'] for h in H); L = max(h['layer'] for h in H)
+    for h in H: h['down'] = h['level'] - top; h['s'] = (h['layer'] - 1) / (L - 1)
+    # pitches: all hits together, but skip the hardest third, where the pitch may still be bending
+    T = core.shared_tones([h['slow'] for h in H if h['s'] <= .67 and len(h['slow']) >= 450]); return H, T
+if __name__ == '__main__':
+    os.makedirs(OUT, exist_ok=True)
+    if len(sys.argv) > 1:
+        n = sys.argv[1]; H, T = measure(n); pickle.dump((H, T), open(f'{OUT}/{n}.pkl', 'wb')); sr = {h['sr'] for h in H}
+        print(f'\n== {n}: {len(H)} hits, {len({h["layer"] for h in H})} strengths, {sr}')
+        for K in range(2, 7): print(f'   K={K}: ' + ' '.join(f'{f:.1f}Hz/{d:.0f}' for f, d in T[K]))
+        k = ['level', 'thump_ms', 'rise_ms', 'click', 'sizzle', 'mid_hit', 'ring', 'bright_hit', 'bright_ring']; LL = sorted({h['layer'] for h in H}); LL = LL[::max(1, len(LL) // 8)] + ([LL[-1]] if len(LL) > 8 else [])
+        print('   layer  ' + ''.join(f'{q:>14s}' for q in k))
+        for l in LL:
+            hh = [h for h in H if h['layer'] == l]; print(f'   {l:3d} x{len(hh):<3d}' + ''.join((lambda v: f'{np.nanmean(v):9.1f}±{np.nanstd(v):<4.1f}' if np.isfinite(v).sum() > len(v) / 2 else f'{"?":>14s}')(np.array([h[q] for h in hh])) for q in k))
+    else:
+        for p in [subprocess.Popen([sys.executable, __file__, n], stdout=subprocess.PIPE, text=True) for n in SETS]: print(p.communicate()[0], end='')

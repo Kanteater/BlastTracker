@@ -1,0 +1,4 @@
+# pages with embedded audio and measurement dumps stay out of git
+listen/
+out/kicks/
+__pycache__/
