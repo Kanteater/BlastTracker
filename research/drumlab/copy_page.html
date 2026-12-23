@@ -1,4 +1,4 @@
-<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Kick copy test 2</title><meta name="viewport" content="width=device-width,initial-scale=1"><style>
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Kick copy test 3</title><meta name="viewport" content="width=device-width,initial-scale=1"><style>
 :root{color-scheme:light;--bg:#f7f7f5;--s:#fff;--t:#191919;--u:#666;--g:#d9d9d5;--b:#257de0}
 @media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#111;--s:#191919;--t:#efefef;--u:#9c9c9c;--g:#3a3a3a;--b:#338ced}}
 body{margin:0;background:var(--bg);color:var(--t);font:16px/1.5 system-ui,sans-serif}main{max-width:760px;margin:auto;padding:28px 20px 60px}h1{font-size:26px;margin:0 0 4px}h2{font-size:19px;margin:34px 0 4px}p{margin:4px 0;max-width:66ch}.u{color:var(--u)}
@@ -6,16 +6,16 @@ body{margin:0;background:var(--bg);color:var(--t);font:16px/1.5 system-ui,sans-s
 button{font:inherit;color:var(--t);background:transparent;border:1px solid var(--g);border-radius:7px;padding:5px 12px;cursor:pointer;min-width:40px}button:hover{border-color:var(--b)}button.on{border-color:var(--b);background:color-mix(in srgb,var(--b) 18%,transparent)}button.pick{border-color:var(--b);background:var(--b);color:#fff}button:focus-visible{outline:2px solid var(--b);outline-offset:2px}
 label{margin-right:14px}#score{font-weight:600;min-height:1.5em}
 </style></head><body><main>
-<h1>Can the engine copy a real kick?</h1><p class="u">BlastTracker, step 2, second try. Use headphones: laptop speakers can't play most of a kick.</p>
-<p>The copy now has about 120 separate ringing tones like the real drum, most of them at a fixed pitch, and much less hiss. No samples. The recording's faint hiss is added to the copies too, so the hiss can't give them away.</p>
-<h2>1. Blind test</h2><p>In each pair, one is the real drum and one is the copy, at the same strength and loudness. They are two different hits, so they won't be identical. Pick the one you think is <b>real</b>.</p>
+<h1>Can the engine copy a real kick?</h1><p class="u">BlastTracker, step 2, third try. Use headphones: laptop speakers can't play most of a kick.</p>
+<p>The slap and hiss on hard hits are turned down to match the real drum, and they no longer jump around as much from hit to hit. No samples. The recording's faint hiss is added to the copies too, so the hiss can't give them away.</p>
+<h2>1. Blind test</h2><p>In each pair, one is the real drum and one is the copy, at the same strength and loudness. They are two different hits, so they won't be identical. Most are hard hits this time, and none of the real ones were in the last test. Pick the one you think is <b>real</b>.</p>
 <div class="card" id="blind"></div><p><button id="show">Show the answers</button> <button id="again">Start over</button> <span id="score" role="status"></span></p>
-<h2>2. Is the swoop gone?</h2><p>The real drum, the copy from the first page, and the new copy.</p><div class="card" id="swoop"></div>
-<h2>3. Soft to hard</h2><p><label><input type="radio" name="g" value="same" checked> Same loudness</label><label><input type="radio" name="g" value="nat"> Natural loudness</label></p>
+<h2>2. The slap, before and after</h2><p>The hard hits from the last blind test, real and copy, then new copies at the same strengths. All at the same loudness.</p><div class="card" id="slap"></div>
+<h2>3. How much slap?</h2><p>Three hits each. "As measured" is my best match to the real drum. If another one sounds better to you, tell me.</p><div class="card" id="amount"></div>
+<h2>4. Soft to hard</h2><p><label><input type="radio" name="g" value="same" checked> Same loudness</label><label><input type="radio" name="g" value="nat"> Natural loudness</label></p>
 <div class="card" id="ladder"></div>
-<h2>4. Six hits in a row</h2><p>All at the same strength. The copies vary the way the real repeats did.</p><div class="card" id="six"></div>
-<h2>5. A short pattern</h2><p>Mixed strengths at natural loudness, 16 hits.</p><div class="card" id="pat"></div>
-<h2>6. The bend control</h2><p>The hardest copy with different amounts of pitch bend. "As recorded" is this drum's own amount.</p><div class="card" id="bend"></div>
+<h2>5. Six hits in a row</h2><p>All at the same strength. The copies vary the way the real repeats did.</p><div class="card" id="six"></div>
+<h2>6. A short pattern</h2><p>Mixed strengths at natural loudness, 16 hits.</p><div class="card" id="pat"></div>
 <h2>7. What it's made of</h2><p>If something still gives the copy away, see which part it's in.</p><div class="card" id="parts"></div>
 </main><script>
 const D=/*DATA*/;const $=s=>document.querySelector(s),LEN=.6;let ac,buf={},live=[],timers=[];
@@ -30,11 +30,11 @@ function fresh(){stop();$('#blind').replaceChildren();$('#score').textContent=''
 order.forEach((p,n)=>{const re=2*p,co=2*p+1,[a,b]=flip[p]?[co,re]:[re,co],r=row('blind',`Pair ${n+1}`,[['Play A','blind',[a],.6,'same'],['Play B','blind',[b],.6,'same']]),s=document.createElement('span');s.append('Real one: ');['A','B'].forEach((q,i)=>{const e=document.createElement('button');e.textContent=q;e.setAttribute('aria-label',`Pair ${n+1}: ${q} is real`);e.onclick=()=>{if($('#show').disabled)return;picks[p]=i;r.querySelectorAll('.pick').forEach(x=>x.classList.remove('pick'));e.classList.add('pick')};s.append(e,' ')});r.append(s);r.dataset.p=p})}
 fresh();
 $('#again').onclick=fresh;
-$('#show').onclick=()=>{const n=Object.keys(picks).length;if(n<D.strengths.length){$('#score').textContent=`Pick one in every pair first (${n} of ${D.strengths.length} done).`;return}$('#show').disabled=true;let ok=0;document.querySelectorAll('#blind .row').forEach(r=>{const p=+r.dataset.p,real=flip[p]?1:0,hit=picks[p]==real;ok+=hit;const e=document.createElement('small');e.className='u';e.textContent=`${hit?'Right':'Wrong'}: ${'AB'[real]} was real (strength ${D.strengths[p]} of 5)`;r.append(e)});$('#score').textContent=`You found the real one in ${ok} of ${D.strengths.length}. Guessing gives about 4.`};
+$('#show').onclick=()=>{const n=Object.keys(picks).length;if(n<D.strengths.length){$('#score').textContent=`Pick one in every pair first (${n} of ${D.strengths.length} done).`;return}$('#show').disabled=true;let ok=0;document.querySelectorAll('#blind .row').forEach(r=>{const p=+r.dataset.p,real=flip[p]?1:0,hit=picks[p]==real;ok+=hit;const e=document.createElement('small');e.className='u';e.textContent=`${hit?'Right':'Wrong'}: ${'AB'[real]} was real (strength ${D.strengths[p]} of 5)`;r.append(e)});$('#score').textContent=`You found the real one in ${ok} of ${D.strengths.length}. Guessing gives about ${D.strengths.length/2}.`};
 row('ladder','Real drum',[['Soft to hard','ladder',R(0,5),.7,mode],...R(0,5).map(i=>[i+1,'ladder',[i],.6,mode])]);row('ladder','Copy',[['Soft to hard','ladder',R(5,5),.7,mode],...R(5,5).map(i=>[i-4,'ladder',[i],.6,mode])]);
 row('six','Real drum',[['Play six','six',R(0,6),.42,'nat']]);row('six','Copy, with natural variation',[['Play six','six',R(6,6),.42,'nat']]);row('six','Copy, one hit six times',[['Play six','six',Array(6).fill(12),.42,'nat']]);
 row('pat','Real drum',[['Play','pat',R(0,16),.2,'nat']]);row('pat','Copy',[['Play','pat',R(16,16),.2,'nat']]);
-[3,4,5].forEach((l,i)=>row('swoop',`Strength ${l}`,[['Real','swoop',[3*i],.6,'same'],['First copy','swoop',[3*i+1],.6,'same'],['New copy','swoop',[3*i+2],.6,'same']]));
-row('bend','Bend amount',[['None','bend',[0],.6,'same'],['Half','bend',[1],.6,'same'],['As recorded','bend',[2],.6,'same'],['Double','bend',[3],.6,'same'],['Four times','bend',[4],.6,'same']]);
+[[4,0,3],[5,3,2]].forEach(([l,a,n])=>row('slap',`Strength ${l}, ${n} hits`,[['Real','slap',R(a,n),.6,'same'],['Last copy','slap',R(5+a,n),.6,'same'],['New copy','slap',R(10+a,n),.6,'same']]));
+[4,5].forEach((l,i)=>row('amount',`Strength ${l}`,['Much less','A bit less','As measured','A bit more'].map((t,j)=>[t,'amount',R(12*i+3*j,3),.6,'same'])));
 row('parts','Copy, strength 4',[['Thump','parts',[0],.6,'nat'],['Ring','parts',[1],.6,'nat'],['Hiss','parts',[2],.6,'nat'],['Together','parts',[3],.6,'nat']]);
 </script></body></html>

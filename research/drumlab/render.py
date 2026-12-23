@@ -8,11 +8,12 @@ class Var:
         V = []; W = []
         for l in layers:
             S = [h for h in H if h['layer'] == l]; w = np.array([np.log(h['p'][1] / s.width(h['p'][2])) for h in S]) if not hasattr(s, 'w_free') else 0 * np.arange(len(S))
-            R = np.array([np.r_[h['dc'], np.where(np.isfinite(h['nb']), h['nb'], np.nan)] for h in S]); R = R - np.nanmean(R, 0); g = np.array([h['p'][2] for h in S]); R[:, len(s.c[0]):] -= np.outer(g - g.mean(), s.noise[:, 1]) if hasattr(s, 'share') else 0.          # what force already explains is not extra variation
+            R = np.array([np.r_[h['dc'], np.where(np.isfinite(h['nb']), h['nb'], np.nan)] for h in S]); R = R - np.nanmean(R, 0); g = np.array([h['p'][2] for h in S]); R[:, len(s.c[0]):] -= np.outer(g - g.mean(), s.noise[:, 1]) if s.noise.shape[1] < 11 and hasattr(s, 'share') else 0.          # what force already explains is not extra variation
             R = R - np.nanmean(R, 0); R = np.where(np.isfinite(R), R, 0) * np.sqrt(len(S) / (len(S) - 1)); V.append(R)
         V = np.concatenate(V); n = len(s.c[0]); c = s.c[0]; v.n = n; v.scale = np.r_[np.full(n, np.sqrt((V[:, :n] ** 2).mean())), np.full(V.shape[1] - n, 1.)]; Z = V / v.scale
         Z[:, n:] /= 1.2; u, d, vt = np.linalg.svd(Z / np.sqrt(len(Z)), full_matrices=False); v.pat = (d[:keep, None] * vt[:keep]); v.pat[:, n:] *= 1.2; v.rest = np.sqrt(np.maximum((Z ** 2).mean(0) - ((d[:keep, None] * vt[:keep]) ** 2).sum(0), 0)); v.rest[n:] *= 1.2; v.explained = (d[:keep] ** 2).sum() / (d ** 2).sum()
-        g = [np.array([h['p'][2] for h in H if h['layer'] == l]) for l in range(1, 6)]; v.mark = [np.median(q) for q in g]; v.force = np.mean([q.std(ddof=1) for q in g[1:]])
+        g = [np.array([h['p'][2] for h in H if h['layer'] == l]) for l in range(1, 6)]; v.mark = [np.median(q) for q in g]; v.sd = [q.std(ddof=1) for q in g]; v.force = np.mean(v.sd[1:])
+    def jitter(v, g): return np.interp(g, v.mark, v.sd)                       # natural spread in force at this strength, dB: hard hits are steadier
     tone = 1.; band = 1.
     def draw(v, rng): x = (rng.standard_normal(len(v.pat)) @ v.pat + rng.standard_normal(len(v.rest)) * v.rest) * v.scale; return x[:v.n] * v.tone, x[v.n:] * v.band
 def bands(white):

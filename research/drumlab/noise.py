@@ -20,8 +20,9 @@ def shape(w, r1, r2, mix, n=NE):
     t = np.arange(n) * DT; F = np.where(t < w, np.sin(np.pi * np.clip(t / w, 0, 1)) ** 3, 0); F /= F.sum(); k = np.exp(-r1 * t) + mix * np.exp(-r2 * t); m = int(.03 / DT); return np.convolve(F[:m], k)[:n]
 TICK = np.exp(-np.arange(NE) * DT / .0007)                                     # the beater's surface touching first
 def early(e): return core.db((e * np.diff(T))[..., T[:-1] < .06].sum(-1))                     # energy of the first 60 ms, dB
-def curve(q, g): return q[8] * np.clip(g + 22, -21, 6) ** 2 if len(q) > 8 else 0.        # optional gentle curve on top of the straight line
-def band(q, g, w): return 10 ** ((q[0] + curve(q, g) + q[1] * (g + 22)) / 10) * shape(w, np.exp(q[2]), np.exp(q[3] + q[5] * (g + 22) / 10), 10 ** (q[4] / 10)) + 10 ** ((q[6] + curve(q, g) + q[7] * (g + 22)) / 10) * TICK
+KNEE = (-31, -25, -19)
+def curve(q, g): return sum(k * max(g - a, 0) for k, a in zip(q[8:11], KNEE)) if len(q) > 10 else q[8] * np.clip(g + 22, -21, 6) ** 2 if len(q) > 8 else 0.        # optional bends on top of the straight line (9 numbers: first try's curve)
+def band(q, g, w): return 10 ** ((q[0] + curve(q, g) + q[1] * (g + 22)) / 10) * shape(w, np.exp(q[2]), np.exp(q[3] + q[5] * (g + 22) / 10), 10 ** ((q[4] + (q[11] * max(g + 22, -12) if len(q) > 11 else 0)) / 10)) + 10 ** ((q[6] + curve(q, g) + q[7] * (g + 22)) / 10) * TICK
 def knock(x, c): y = core.bp(x, SR, 400, 1100, 3) ** 2; i = int(c * SR); return core.db(np.array([y[i:i + int(.012 * SR)].mean(), y[i + int(.012 * SR):i + int(.05 * SR)].mean()]))
 def real(layers=(1, 2, 3, 4, 5), name='anechoic'):
     R = []

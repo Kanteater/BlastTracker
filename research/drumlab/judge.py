@@ -16,5 +16,5 @@ if __name__ == '__main__':
         a, c = np.array([q[0] for q in R]), np.array([q[0] for q in C]); m = lambda q: np.nanmean(q, 0); dt = lambda z: np.nanstd(z - 0, 0, ddof=1)
         rr = np.nanmedian([dist(R[i][1], R[j][1]) for i in range(len(R)) for j in range(i)]); rc = np.nanmedian([dist(q[1], p[1]) for q in R for p in C]); cc = np.nanmedian([dist(C[i][1], C[j][1]) for i in range(len(C)) for j in range(i)])
         print(f'strength {l}: copy minus real  ' + '  '.join(f'{k} {d:+.1f}{UNIT[k]}' for k, d in zip(K, m(c) - m(a))) + f'\n            spread real/copy  ' + '  '.join(f'{k} {p:.1f}/{q:.1f}' for k, p, q in zip(K, dt(a), dt(c))) + f'\n            map distance dB: real-real {rr:.1f}, real-copy {rc:.1f}, copy-copy {cc:.1f}')
-    print('knock still off, dB (first 12 ms, then to 50 ms):', np.round(s.knock_left, 1)); print('straight-line miss of the noise bands, dB (strength by band):'); print(np.round(s.miss, 1))
+    print('knock still off, dB (first 12 ms, then to 50 ms):', np.round(s.knock_left, 1)); print('noise bands, copy against the fitted curve, dB (strength by band):'); print(np.round(s.miss, 1))
     print(f'({time.time() - t:.0f}s)')

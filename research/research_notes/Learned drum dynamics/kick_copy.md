@@ -1,6 +1,26 @@
 # Kick copying test (step 2, first drum), 2026-12-22
 
-## Second try, after the user's first blind test (READ THIS FIRST, it corrects the first try below)
+## Third try: the slap on hard hits (2026-12-23, newest)
+**User's clue after the second blind test:** on some of the harder hits the slap/hiss in the transient was "just a bit much", which gave the copy away. Confirmed (`slap.py`):
+one strength-4 copy in that test was 6 dB too strong above 2 kHz and 10 dB above 4.2 kHz. Causes:
+- **Same force spread at every strength (1 dB).** Real hard hits are steadier: 1.9 / 0.75 / 0.8 / 0.5 dB at strengths 2-5. Treble grows 2.5-4 dB per dB of force, so
+  hard copies jumped around: scatter above 700 Hz at strength 5 was 1.8 dB, real 0.4. Now 0.8. (`Var.jitter`)
+- **Treble-against-force curve fitted to five averages.** Now fitted to every real hit, with three gentle bends, then the finished copies are corrected in a loop (`kick2.match`).
+  Treble follows force from hit to hit very closely (link 0.8-1.0 in most bands), so one force number per hit is enough.
+- The ring's random part was 3-12 dB too big between 180 and 800 Hz on soft hits. Now sized per strength. Small loudness misses (up to 0.8 dB) are made up.
+
+| First 30 ms, loudness matched, copy minus real | Second try, s4 / s5 | Third try, s4 / s5 |
+|---|---|---|
+| Above 4.2 kHz, average | +3.0 / +0.6 dB | +1.4 / +0.6 |
+| Loudest copy's slap peak over the loudest real one | +2.1 / +1.6 | +1.4 / +0.2 |
+| Scatter above 700 Hz (real 1.0 / 0.4) | 1.7 / 1.8 | 0.7 / 0.8 |
+- With every hit lined up on its own start, the average is within about 1 dB in all bands above 1.2 kHz at strengths 3-5. `slap.py` lines up less exactly, so it reads a bit high at strength 4.
+- Still off: 200-400 Hz about 4 dB too strong in the first 30 ms at strengths 2-3; strength 5 thump speed 6% low; strength 1 weak.
+- Tried and dropped: letting the noise build up more slowly (no gain).
+- New page `research/listen/Kick copy test 3.html`: 10 pairs, 8 of them hard, real hits not used in the last test, plus a slap amount comparison. **Verdict pending.**
+- Order: `ring.py 0..5`, `ring_shared.py 0..5`, `kick2.py fit`, `kick2.py match`, `slap.py 45`, `judge.py kick2`, `judge2.py`, `copy_page.py` (needs page 2's file for the old clips).
+
+## Second try, after the user's first blind test (it corrects the first try below)
 **User's result on the first copy: 8 of 8 real hits found, "very easy".** Clues: a downward swoop after the attack, there even with bend at zero, and a
 different ring: the real drum has more tones, often out of tune with each other. Measuring confirmed both:
 - 150-300 Hz ring 8-24 dB too quiet after 80 ms, 300-500 Hz hiss 5-15 dB too loud late on: energy slid from high to low, which fits the swoop.
