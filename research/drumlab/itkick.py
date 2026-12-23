@@ -1,14 +1,30 @@
 """One sample out of an Impulse Tracker module, in the same format as the .modifier samples (GuitarPIG/renders/tracker/jmind).
 python itkick.py <module.it> <sample number> <short name> [list|notes]      -> ../out/jmind/NN_name_raw_RATEHz.wav (own rate, 24 bit, value / 128) and NN_name_C-5_no_interp.wav (48 kHz, stepped)
-Plain (not packed) samples only. Module layout from the public ITTECH description."""
+Plain and packed samples (packed = differences stored in as few bits as they need, in blocks). Module layout from the public ITTECH description."""
 import os, struct, sys, numpy as np, soundfile as sf
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'out', 'jmind')
 def samples(d):
     o, i, n = struct.unpack_from('<3H', d, 0x20); R = {}
-    for k, p in enumerate(struct.unpack_from(f'<{n}I', d, 0xC0 + o + 4 * i)): h = d[p:p + 80]; ln, lb, le, c5, _, _, ptr = struct.unpack_from('<7I', h, 48); R[k + 1] = dict(name=h[20:46].split(b'\0')[0].decode('latin1').strip(), len=ln, c5=c5, ptr=ptr, flags=h[18], signed=h[46] & 1, vol=h[19])
+    for k, p in enumerate(struct.unpack_from(f'<{n}I', d, 0xC0 + o + 4 * i)): h = d[p:p + 80]; ln, lb, le, c5, _, _, ptr = struct.unpack_from('<7I', h, 48); R[k + 1] = dict(name=h[20:46].split(b'\0')[0].decode('latin1').strip(), len=ln, c5=c5, ptr=ptr, flags=h[18], signed=h[46] & 1, conv=h[46], vol=h[19])
     return R
+def unpack(d, p, n, wide, twice):
+    """Packed sample: each block starts at full width; reserved values switch the width; the rest are differences (twice = differences of differences)."""
+    full, size, ask, half = (17, 0x4000, 4, 8) if wide else (9, 0x8000, 3, 4); B = full - 1; out = np.zeros(n, np.int64); at = 0
+    while at < n:
+        ln = struct.unpack_from('<H', d, p)[0]; bits = int.from_bytes(d[p + 2:p + 2 + ln], 'little'); p += 2 + ln; pos = 0; w = full; a = b = 0; end = min(n, at + size); W = [bits >> k & 0xFFFFFFFF for k in range(0, 8 * ln + 32, 16)]
+        def take(k):
+            nonlocal pos; v = W[pos >> 4] >> (pos & 15) & ((1 << k) - 1); pos += k; return v
+        while at < end:
+            v = take(w); new = 0
+            if w < 7: new = take(ask) + 1 if v == 1 << (w - 1) else 0
+            elif w < full: edge = ((1 << B) - 1 >> (full - w)) - half; new = v - edge if edge < v <= edge + 2 * half else 0
+            elif v >> B: w = (v + 1) & 0xFF; continue
+            if new: w = new if new < w else new + 1; continue
+            k = min(w, B); v &= (1 << k) - 1; v -= (v >> (k - 1)) << k; a = (a + v + (1 << B - 1)) % (1 << B) - (1 << B - 1); b = (b + a + (1 << B - 1)) % (1 << B) - (1 << B - 1); out[at] = b if twice else a; at += 1
+    return out
 def data(d, s):
-    assert not s['flags'] & 8, 'packed sample'; n, p = s['len'], s['ptr']
+    n, p = s['len'], s['ptr']
+    if s['flags'] & 8: return unpack(d, p, n, bool(s['flags'] & 2), bool(s['conv'] & 4)) / (32768 if s['flags'] & 2 else 128)
     return np.frombuffer(d[p:p + 2 * n], '<i2') / 32768 if s['flags'] & 2 else (np.frombuffer(d[p:p + n], np.int8) / 128 if s['signed'] else np.frombuffer(d[p:p + n], np.uint8) / 128 - 1.)
 def step(x, c5, sr): return x[np.minimum((np.arange(int(len(x) * sr / c5)) * c5 / sr).astype(int), len(x) - 1)]          # no interpolation: hold each point
 def notes(d, want):
