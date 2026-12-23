@@ -1,7 +1,17 @@
 # Second kick: a muffled one (Big Rusty dampened 24", close mic), 2026-12-23
 
-## Second try, after the user's blind test (newest)
-Listening page: `research/listen/Kick copy test 5 (muffled).html`, with before/after rows. **Not judged by the user yet.**
+## User's test of the second try (newest)
+Page `Kick copy test 5 (muffled).html`: **4 of 12 found.** Full copy: 0 of 6 (the copy was taken for the real drum every time). One-hit copy: 4 of 6 (missed at strengths 9 and 11).
+User: "we're very close already"; they were listening for very subtle differences. What misled them: a "glitchy kind of fluttering" in the ring of many REAL hits, which they took for a flaw of the copy.
+
+**The flutter is in the recordings, and most likely the drum itself.** Around 110-250 Hz the fading ring swells back (pair 3's real hit: up about 7 dB at 80 ms, again at 150-210 ms), 25-35 times a second.
+Close tones near 111, 122, 146-151 and 166 Hz go in and out of step. The same swelling pattern comes back in different strengths (likeness 0.8-0.9 between neighbours from strength 3 to 9, 0.4-0.5 above), so it isn't a one-off glitch.
+Whether it's the two heads, the shell or the room can't be told from one mic. The copies have it too, weaker (wobble at strength 9: real 4.8 dB, full copy 2.7, one-hit 4.2) and less alike from hit to hit.
+Not chased further: the goal is plausible, not identical. If wanted later: a "flutter" control = how far the low ring's close tones are apart and how strong.
+Labelled page with the same twelve pairs, plus the ring on its own: `research/listen/Kick side by side (muffled).html` (`side_page.py`).
+
+## Second try, after the user's blind test
+Listening page: `research/listen/Kick copy test 5 (muffled).html`, with before/after rows.
 
 **User's test of the first try: 6 of 12, but not guessing.** 6 of 6 against the one-hit copy, 0 of 6 against the full copy: they heard an odd high-mid ringing, took it for a flaw in the recording, and called the copy real.
 They can tell them apart now that they know. On the one-hit copy they heard a downward swoop, lower than the ringing and more like noise than a tone. One of the two "sounds like a basketball bouncing".
