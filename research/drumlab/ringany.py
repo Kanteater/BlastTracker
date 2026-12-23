@@ -44,6 +44,14 @@ if __name__ == '__main__':
             k0 = h['sh']; e = []
             for k in np.linspace(-.25, .25, 21) / 1e3: h['sh'] = k0 + k; e.append((rest(h, c) ** 2).sum())
             h['sh'] = k0 + np.linspace(-.25, .25, 21)[int(np.argmin(e))] / 1e3
+    whole = next(h['x'] for h in nz.real((X[0]['layer'],), name.split('_')[0] + '24') if h['rep'] == X[0]['rep']) if one else None
+    while one and K > 1:                  # no tone may be more than 30 times louder than the sound it was measured on: such tones fade away before they matter, or cancel each other out, and explode elsewhere
+        h = X[0]; z = (h['u'] @ shared(X)).reshape(2, K) * h['a']; z = np.hypot(*z); j = z.argmax(); i = h['W'] > 0
+        big = z / (30 * np.abs(h['y'][i] / h['W'][i] * h['e']).max())
+        if lo < 100: big = np.maximum(big, [a / (2 * np.abs(core.bp(whole, SR, .75 * q, 1.33 * q, 2)[400:400 + int(.03 * SR)]).max()) for a, q in zip(z, f)])          # the low tail is measured from 20 ms on: at the start it may not be louder than the sample itself is there
+        j = big.argmax()
+        if big[j] <= 1: break
+        print(f'   dropped {f[j]:.0f} Hz, fade {8.686 * d[j]:.0f} dB/s: size {z[j]:.3g}'); f, d, b = [np.delete(q, j) for q in (f, d, b)]; K -= 1
     c = shared(A); e0 = 100 * np.mean([(rest(h, c) ** 2).sum() for h in U]) if U else np.nan
     if not one:
         for _ in range(3): shift(A, c); c = shared(A)

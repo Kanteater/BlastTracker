@@ -45,9 +45,27 @@ A clipped sample needed two extra rules for hits above its own spot (`anykick.ha
 1. **Match the drum before the ceiling, not after.** The thump is already at the ceiling and can't get louder, so matching the clipped result blew up the ringing tones instead. Below 200 Hz nothing is corrected at all.
 2. **Hold the bend at the sample's own amount above its spot.** The low ringing tones were learned around that exact pitch drop; with a stronger bend they stop fitting and drown the thump. So for clipped samples harder hits do not bend more. Below the spot the bend shrinks as before.
 
-**How much of this is specific to JMIND?** One leftover is truly JMIND's: `overdrive.py` has its pitch, 58 Hz, written in as the starting point for the thump. TO FIX before the next clipped sample: take the pitch `thump.py` found. Otherwise no rule looks for this sample, but the whole route for clipped samples was built on it and has met no other. Given by hand: the start point (4.29 ms, to skip the tick), "clipped", rate and bits from the file, and the first guesses for bend and fall in `anysound.sh` (start=73, fall=68, drive 2.5). Unruly and SM Drums needed none of the clipped rules. Next proof: a sample it has never seen, with nothing adjusted.
+**How much of this is specific to JMIND?** Its pitch (58 Hz) was also written into `overdrive.py`; fixed since, see the DEMON kick below. Otherwise no rule looks for this sample, but the whole route for clipped samples was built on it and has met no other. Given by hand: the start point (4.29 ms, to skip the tick), "clipped", rate and bits from the file, and the first guesses for bend and fall in `anysound.sh` (start=73, fall=68, drive 2.5). Unruly and SM Drums needed none of the clipped rules. Next proof: a sample it has never seen, with nothing adjusted.
 
 The peak stays at the ceiling from about 60% up, so the hardest hits get denser and brighter, not louder. If accents should stand out more, that is the plugin's separate volume curve.
+
+## Third use: DEMON.IT sample 1, the first clipped sample it had never seen
+A synth kick in 808 style (the user's words), 8 bit, 11163 Hz, 0.29 s, **63% of it at the ceiling** (nearly a square wave), pitch falling slowly from about 300 to 33 Hz. Exported with `itkick.py` (now reads packed samples too). Page: `research/listen/DEMON kick placed at 80 percent.html`. **User's verdict: pending.**
+`SKIP_PAGE=1 AT=80 CRUSH="11163 8" bash anysound.sh ../out/jmind/01_demon_kick_C-5_no_interp.wav demon 0 clip x`; the version with a fixed drop: `anykick.py one demon_one muffled at80fix 1 4.2 .5 0`, then `crush_fit.py`.
+
+**Untouched it failed:** 58% of the thump unexplained (JMIND 15%), wrong pitch, no boom. (That run is kept in `out/kicks/asis/`.) Five hidden assumptions from earlier kicks, each replaced by a rule that reads the sample. JMIND's layers and its 80% copy rebuild to exactly the same sound with all of them in (difference 0.0), except the first: new JMIND runs would now start from their own guesses (12% unexplained instead of 15%).
+
+| what went wrong | rule now |
+|---|---|
+| first guesses for the pitch drop were JMIND's (three times too fast), 58 Hz written in | `glide.py` reads drop, speed and resting pitch from the time between zero crossings, which survives clipping. Unexplained 58% -> 10% |
+| a ringing tone of size 10 billion, measured on the tail, exploding at the start | no tone more than 30 times louder than the sound it was measured on; tail tones not louder at the start than the sample is at that pitch (`ringany.py`) |
+| the deepest band measured in the first 60 ms, but this kick gets there at 90 ms: boom turned down 40 dB | if under a fifth of 25-60 Hz arrives in 60 ms, measure until 90% has (`lows_until`; other kicks 59-98%, this one 0%) |
+| sample cut off while still loud, copy hummed on | `dead_stop`: the copy stops there too, at every velocity |
+| soft hits hummed at 156 Hz: overtones of the clipping, learned as ringing | with a dead stop there is no quiet tail behind the thump, so that layer is left out (-11 -> -31 dB against the lows) |
+
+At its own spot: 95-99% the same wave below 200 Hz, 61% at 200-400; levels per band off by 0-1.6 dB; mids off 0.13 octaves without the effect (JMIND 0.51).
+
+**New control, `follow`:** 1 = the pitch drop shrinks on softer hits (real drums; at 30% this kick starts near 80 instead of 130 Hz), 0 = the same drop at every velocity (drum machines). Both are on the page. Above the sample's spot the drop is held either way.
 
 ## Limits
 - One hit per place. Real strengths were used, so this shows what happens when the user places the sample correctly; a wrong guess is not tested.

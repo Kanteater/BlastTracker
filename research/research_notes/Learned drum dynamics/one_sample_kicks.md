@@ -46,7 +46,7 @@ Commit `0982e0e` (`hot.py`) has it. Thump, ring and hiss were relearned so that 
 **Lesson:** whatever only exists because of the clipping must not be put into the drum. Always listen to and measure the soft hits, not just the hit that was matched.
 
 ## Third try, the user's idea: old copy, clipping and decimation as an effect at the end
-`anykick.crush` (on when a patch has `crush = (ceiling, rate, bits)`), set by `crush_fit.py`. Page: `research/listen/JMIND kick, old copy plus clip and decimate.html`. **User's verdict: pending.**
+`anykick.crush` (on when a patch has `crush = (ceiling, rate, bits)`), set by `crush_fit.py`. Page: `research/listen/JMIND kick, old copy plus clip and decimate.html`. **User's verdict:** "the mid decay is definitely still not the same. the copy clearly falls where the sample rises. but let's leave it for now."
 - The drum itself is the first copy, untouched. Rate and bits are the sample's own (13150 Hz, 8 bits). The one thing chosen is the ceiling: 0.92 of the thump's flat top, where the hiss is choked as deeply as in the sample.
 - **Why the sample dips and rises:** it was recorded so hot that the thump pins the wave until about 77 ms and no hiss gets through. When it lets go, the hiss is suddenly there.
 
