@@ -1,12 +1,12 @@
 """Copies against a real kick at five strengths.  python check.py <patch file, e.g. rusty_full> [copies]
 Loudness matched for the table (every hit lined up on its own start), then: loudness itself, slide of the middle pitch, how much single hits scatter."""
-import sys, time, pickle, numpy as np, core, kicks, noise as nz, render as rd, anykick as ak
+import sys, time, pickle, numpy as np, core, kicks, noise as nz, render as rd, anykick as ak, stray
 from slap import kweight
 SR = nz.SR; FB = [(25, 60), (60, 120), (120, 250), (250, 500), (500, 1000), (1000, 2000), (2000, 4200), (4200, 8000), (8000, 16000)]; TW = [(-.002, .004), (.004, .012), (.012, .03), (.03, .06), (.06, .12)]
 def table(x, c): x = x / kweight(x); return np.array([[core.db((core.bp(x, SR, lo, hi, 3)[int((c + a) * SR):int((c + b) * SR)] ** 2).mean()) for a, b in TW] for lo, hi in FB])
 def middle(x, c): y = np.array([core.bp(x, SR, lo, hi, 2) ** 2 for lo, hi in FB[:6]]); f = np.log2([np.sqrt(a * b) for a, b in FB[:6]]); return [float((lambda e: (e * f).sum() / e.sum())(np.sqrt(y[:, int((c + t) * SR):int((c + t + .01) * SR)].mean(1)))) - np.log2(60) for t in (0, .01, .02, .03, .05, .08)]
-def real(name, l, full='rusty'):
-    P = {(h['layer'], h['rep']): h['p'] for h in pickle.load(open(f'{kicks.OUT}/thump_{full}.pkl', 'rb'))[1]}; return [(h['x'], nz.LEAD + P[l, h['rep']][0] / 1e3) for h in nz.real((l,), name)]
+def real(name, l, full='rusty', clean=True):
+    P = {(h['layer'], h['rep']): h['p'] for h in pickle.load(open(f'{kicks.OUT}/thump_{full}.pkl', 'rb'))[1]}; bad = stray.known(name) if clean else (); return [(h['x'], nz.LEAD + P[l, h['rep']][0] / 1e3) for h in nz.real((l,), name) if (l, h['rep']) not in bad]
 if __name__ == '__main__':
     t0 = time.time(); s, v, i = ak.load(sys.argv[1]); n = int(sys.argv[2]) if len(sys.argv) > 2 else 12; mark = ak.load(sys.argv[1].split('_')[0] + '_full')[1].mark; o = lambda a: ' '.join(f'{q:5.2f}' for q in a); print(sys.argv[1])
     for l in (2, 5, 8, 11, 14):

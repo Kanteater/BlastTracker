@@ -1,21 +1,25 @@
-"""Labelled side-by-side page: the same twelve pairs as a blind-test page, soft to hard, nothing hidden.
-python side_page.py "Kick copy test 5 (muffled).html" "Kick side by side (muffled).html" 1,3,...   (last: copies the user took for the real drum, as index in the blind clips; optional)"""
-import os, io, re, sys, json, base64, numpy as np, soundfile as sf, core
-HERE = os.path.dirname(os.path.abspath(__file__)); SR = 44100; L = HERE + '/../listen/'; src = open(L + sys.argv[1]).read(); D = json.loads(re.search(r'const D=(\{.*?\});const \$', src, re.S).group(1)); B = D['audio']['blind']; w = sf.read(io.BytesIO(base64.b64decode(B['wav'])))[0].reshape(B['n'], -1); fooled = [int(q) for q in sys.argv[3].split(',')] if len(sys.argv) > 3 else []
-def sprite(X):                                                                            # already loudness matched clips -> one file
-    X = [x / max(np.abs(y).max() for y in X) * .9 for x in X]; pk = [np.abs(x).max() for x in X]; b = io.BytesIO(); sf.write(b, np.concatenate([x / p * .95 for x, p in zip(X, pk)]), SR, 'PCM_16', format='WAV'); return dict(wav=base64.b64encode(b.getvalue()).decode(), same=[round(float(p / .95), 5) for p in pk], n=len(X))
-def ring(x, lo, hi):                                                                      # only the ring after the hit, in one range
-    c = int(np.argmax(np.abs(x) > .05 * np.abs(x).max())); y = core.bp(x, SR, lo, hi, 3); y[:c + int(.03 * SR)] = 0; n = int(.02 * SR); y[c + int(.03 * SR):][:n] *= np.linspace(0, 1, n) ** 2; return y / np.sqrt((y ** 2).sum())
-P = [dict(p=p, s=D['strengths'][p], kind=D['kind'][p], fooled=p in fooled) for p in sorted(range(len(D['strengths'])), key=lambda p: (D['kind'][p], D['strengths'][p]))]
-x = [w[2 * q['p'] + j] * B['same'][2 * q['p'] + j] for q in P for j in (0, 1)]; k = [i for i, q in enumerate(P) if q['kind'] == 0 and q['s'] == 7][0]; o = [i for i, q in enumerate(P) if q['kind'] == 1 and q['s'] == 7][0]
-A = dict(pairs=sprite(x), low=sprite([ring(x[i], 100, 250) for i in (2 * k, 2 * k + 1, 2 * o + 1)]), mid=sprite([ring(x[i], 250, 1500) for i in (2 * k, 2 * k + 1, 2 * o + 1)]))
-head = src[:src.index('<main')]; main = re.search(r'<main[^>]*>', src).group(0); js = src[src.index(';const $=') + 1:src.index('let flip,picks;')]
-body = '''<h1>Side by side: real drum and copies</h1><p class="u">Muffled kick, Big Rusty. The same twelve pairs as your last blind test, labelled, soft to hard, at matched loudness. Headphones.</p>
-<h2>1. Full copy against the real drum</h2><p>Measured from all of this drum's strengths.</p><div class="card" id="full"></div>
+"""Labelled side-by-side page, soft to hard, nothing hidden: clean real takes against the full copy (now and before) and the one-hit copy.   python side_page.py rusty
+Needs any_<name>_full, any_<name>_v2_full (the version before stray takes were left out) and any_<name>_one_borrowed, plus page 5 for the exact clips the user heard."""
+import os, io, re, sys, json, base64, numpy as np, soundfile as sf, core, noise as nz, render as rd, anykick as ak, stray
+from slap import kweight
+HERE = os.path.dirname(os.path.abspath(__file__)); L = HERE + '/../listen/'; SR = nz.SR; N = int(.6 * SR); name = sys.argv[1]; F, V2, O = [ak.load(f'{name}_{q}') for q in ('full', 'v2_full', 'one_borrowed')]; mark = F[1].mark; src = F[2]['name']; bad = stray.known(src); T = [5, 7, 9, 11, 12, 13]; rng = np.random.default_rng(52); R = {}
+for h in nz.real(T, src): R.setdefault(h['layer'], {})[h['rep']] = h['x']
+clean = {l: [x for r, x in sorted(R[l].items()) if (l, r) not in bad] for l in T}; old = json.loads(re.search(r'const D=(\{.*?\});const \$', open(L + 'Kick copy test 5 (muffled).html').read(), re.S).group(1))['audio']['blind']; ow = sf.read(io.BytesIO(base64.b64decode(old['wav'])))[0].reshape(old['n'], -1)
+def copy(P, l, g): return ak.hit(P[0], P[1], g, rng) + rd.hiss(P[0], N, rng)
+def sprite(X):                                                                            # loudness matched, one file
+    X = [np.r_[x, np.zeros(N)][:N].copy() for x in X]
+    for x in X: x[-6000:] *= np.linspace(1, 0, 6000) ** 2; x[:60] *= np.linspace(0, 1, 60)
+    X = [x / kweight(x) for x in X]; m = max(np.abs(x).max() for x in X); pk = [np.abs(x).max() / m * .85 for x in X]; b = io.BytesIO(); sf.write(b, np.concatenate([x / np.abs(x).max() * .95 for x in X]), SR, 'PCM_16', format='WAV'); return dict(wav=base64.b64encode(b.getvalue()).decode(), same=[round(float(p / .95), 5) for p in pk], n=len(X))
+x = []
+for i, l in enumerate(T): g = mark[l - 1] + F[1].jitter(mark[l - 1]) * rng.standard_normal(); x += [clean[l][0], copy(F, l, g), ow[2 * i + 1], clean[l][1], copy(O, l, g)]
+st = [(5, 2, 'your pair 5'), (7, 2, 'your pair 3')]; assert all((l, r) in bad for l, r, _ in st); A = dict(pairs=sprite(x), stray=sprite([q for l, r, _ in st for q in (R[l][r], clean[l][0])]))
+page = open(HERE + '/kit_page.html').read(); head = re.sub(r'<title>.*?</title>', '<title>Kick side by side, muffled kick</title>', page[:page.index('<main')]); main = re.search(r'<main[^>]*>', page).group(0); js = page[page.index('/*DATA*/') + len('/*DATA*/'):page.index('let flip,picks;')]
+body = '''<h1>Side by side: real drum and copies</h1><p class="u">Muffled kick, Big Rusty. Six hits per copy, labelled, soft to hard, at matched loudness. Headphones.</p>
+<h2>1. Full copy against the real drum</h2><p>"Copy" was relearned today without the noisy takes. "Earlier copy" is the exact clip from your last blind test.</p><div class="card" id="full"></div>
 <h2>2. One-hit copy against the real drum</h2><p>Knows a single hard hit. The rest is borrowed from the first kick.</p><div class="card" id="one"></div>
-<h2>3. The flutter on its own</h2><p>Your pair 3 (strength 7), with the hit itself cut away and only the ring left, turned up. Is one of these the flutter you heard?</p><div class="card" id="flutter"></div>
+<h2>3. The odd real hits</h2><p>These two takes have an extra knock or two while the ring fades. "Clean take" is the same drum at the same strength without it.</p><div class="card" id="stray"></div>
 '''
-tail = '''D.pairs.forEach((q,i)=>{const r=[2*i],c=[2*i+1],w=row(q.kind?'one':'full',`Strength ${q.s} of ${D.top}`,[['Real','pairs',r,.6,'same'],['Copy','pairs',c,.6,'same'],['Real, copy, real, copy','pairs',[...r,...c,...r,...c],.7,'same']]);if(q.fooled){const e=document.createElement('small');e.className='u';e.textContent='In the test you took the copy for the real one';w.append(e)}});
-[['Low ring (100 to 250 Hz)','low'],['Mid ring (250 to 1500 Hz)','mid']].forEach(([t,k])=>row('flutter',t,[['Real',k,[0],.6,'same'],['Full copy',k,[1],.6,'same'],['One-hit copy',k,[2],.6,'same']]));
+tail = f'''{json.dumps(T)}.forEach((s,i)=>{{const a=5*i,t=`Strength ${{s}} of {len(mark)}`;row('full',t,[['Real','pairs',[a],.6,'same'],['Copy','pairs',[a+1],.6,'same'],['Earlier copy','pairs',[a+2],.6,'same'],['Real, copy, twice','pairs',[a,a+1,a,a+1],.7,'same']]);row('one',t,[['Real','pairs',[a+3],.6,'same'],['Copy','pairs',[a+4],.6,'same'],['Real, copy, twice','pairs',[a+3,a+4,a+3,a+4],.7,'same']])}});
+{json.dumps([f'Strength {l}, {n}' for l, _, n in st])}.forEach((t,i)=>row('stray',t,[['Odd take','stray',[2*i],.6,'same'],['Clean take','stray',[2*i+1],.6,'same']]));
 '''
-html = re.sub(r'<title>.*?</title>', '<title>Kick side by side, muffled kick</title>', head) + main + body + '</main><script>\nconst D=' + json.dumps(dict(audio=A, pairs=P, top=D['top'])) + ';' + js + tail + '</script></body></html>'; open(L + sys.argv[2], 'w').write(html); print(round(len(html) / 1e6, 1), 'MB', [(q['s'], q['kind'], q['fooled']) for q in P], 'loudest', {k: max(a['same']) for k, a in A.items()})
+html = head + main + body + '</main><script>\nconst D=' + json.dumps(dict(audio=A)) + js + tail + '</script></body></html>'; open(L + 'Kick side by side 2 (muffled).html', 'w').write(html); print(round(len(html) / 1e6, 1), 'MB; real takes used', {l: [r + 1 for r in sorted(R[l]) if (l, r) not in bad][:2] for l in T})

@@ -1,15 +1,15 @@
 """Step 2 for ANY kick: the ringing tones between 200 and 3200 Hz, on what the thump leaves over.  python ringany.py <thump file> <band 0-6> [one]   -> ../out/kicks/tones_<thump file>_<band>.pkl
 Tones are shared by all hits (pitch, fade, bending or not). They build up while the beater pushes. One shared ring that changes gently with force, plus each hit's own departure.
 Found on every second repeat, judged on the others. With 'one' the file holds a single hit and there is nothing to judge on."""
-import sys, pickle, time, numpy as np, core, kicks, noise as nz, engine as E, onepatch
+import sys, pickle, time, numpy as np, core, kicks, noise as nz, engine as E, onepatch, stray
 from scipy.optimize import least_squares
 from ring_shared import powers
 sys.modules['__main__'].Line = onepatch.Line; SR = 44100; LP = 300.; T0 = .003          # the last band is the quiet low tail behind the thump, from 20 ms on
 BANDS = [(200, 330, 2205, .22, 16), (310, 520, 2205, .2, 20), (490, 800, 4410, .16, 22), (770, 1250, 4410, .12, 26), (1200, 2000, 8820, .09, 28), (1900, 3200, 8820, .07, 30), (28, 225, 2205, .4, 12)]; CUT = [215, 318, 510, 785, 1225, 1950, 3150]
 def data(s, H, name, lo, hi, R, dur):
-    T0 = .02 if lo < 100 else .003; P = {(h['layer'], h['rep']): h['p'] for h in H}; D = SR // R; o = []; LV = sorted({h['layer'] for h in H})
+    T0 = .02 if lo < 100 else .003; P = {(h['layer'], h['rep']): h['p'] for h in H}; D = SR // R; o = []; LV = sorted({h['layer'] for h in H}); bad = stray.known(name)
     for h in nz.real(LV, name):
-        if (h['layer'], h['rep']) not in P: continue
+        if (h['layer'], h['rep']) not in P or (h['layer'], h['rep']) in bad: continue
         p = P[h['layer'], h['rep']]; n = len(h['x']); x = core.bp(h['x'] - nz.tones(s, p, n), SR, lo * .92, hi * 1.08, 4); c = nz.LEAD + p[0] / 1e3; i0 = int((c + T0) * SR); y = x[i0:i0 + int(dur * SR):D]; _, Pf = nz.cols(s, p, n); ph = np.cumsum(Pf - 1) / SR; F, _ = E.pulse(n, SR, c, p[1] / 1e3); up = np.cumsum(F) / SR
         o.append(dict(layer=h['layer'], rep=h['rep'], g=p[2], y=y, fl=np.sqrt((x[-4410:-200] ** 2).mean()), t=(i0 + D * np.arange(len(y))) / SR - c, ph=(ph - ph[int(c * SR)])[i0:i0 + int(dur * SR):D], up=up[i0:i0 + int(dur * SR):D], sh=0.))
     k = np.hanning(int(.012 * R) | 1); k /= k.sum()

@@ -2,7 +2,7 @@
 python anykick.py full rusty       -> learns sound AND behaviour from all strengths               -> ../out/kicks/any_rusty_full.pkl
 python anykick.py one rusty_one    -> sound from ONE loud hit, behaviour borrowed from the first kick (anechoic)   -> ../out/kicks/any_rusty_one_borrowed.pkl
 Behaviour = contact time, level of 13 bands against force, natural variation. The bend's size is part of the sound, its rule is part of the engine."""
-import sys, pickle, time, numpy as np, core, kicks, noise as nz, render as rd, kick2 as k2, onepatch, ringany
+import sys, pickle, time, numpy as np, core, kicks, noise as nz, render as rd, kick2 as k2, onepatch, ringany, stray
 SR = 44100; LEAD = nz.LEAD; LOWB = [(25, 60), (60, 110), (110, 200)]; ALLB = LOWB + nz.NB; MID = np.log([np.sqrt(a * b) for a, b in ALLB]); T = nz.T; EARLY = T[:-1] < .06; NB = len(nz.NB)
 class Ring(k2.Ring):
     def __init__(r, name):
@@ -40,12 +40,13 @@ def heard(X):
     """Early band levels of real hits (background taken off), NaN where the hiss covers them."""
     for h in X:
         e = env13(h['x']); h['bg'] = e[:, -300:].mean(1); q = nz.slots(e, LEAD + h['p'][0] / 1e3); h['M'] = parts(h['x'], LEAD + h['p'][0] / 1e3, h['bg']); h['E'] = np.where((q > 2 * h['bg'][:, None])[:, EARLY].sum(1) > 5, nz.early(np.maximum(q - h['bg'][:, None], 1e-15)), np.nan)
-TAU = np.arange(-4, 700) * nz.DT                                                  # course of the noise: from 2 ms before contact, every half millisecond
+TAU = np.arange(-4, 900) * nz.DT; CLOSE = np.cos(np.pi / 2 * np.clip((TAU - TAU[-1] + .1) / .1, 0, 1)) ** 2          # the last 100 ms close softly
+#                                                 # course of the noise: from 2 ms before contact, every half millisecond
 class Course:
     """The noise's measured rise and fall per band, at a few forces, and its level against force. This keeps sharp details such as a double click from the beater."""
     def __init__(o, g, shape, G, lv): o.g, o.shape, o.G, o.t = np.array(g), shape, G, lv
     def __call__(o, g, w=1.):
-        i = np.clip(np.interp(g, o.g, np.arange(len(o.g))), 0, len(o.g) - 1); k = min(int(i), max(0, len(o.g) - 2)); f = i - k; S = o.shape[k] if len(o.g) == 1 else (1 - f) * o.shape[k] + f * o.shape[k + 1]; lv = np.array([np.interp(g, o.G, c) for c in o.t.T]); return 10 ** ((S + lv[:, None]) / 10)
+        i = np.clip(np.interp(g, o.g, np.arange(len(o.g))), 0, len(o.g) - 1); k = min(int(i), max(0, len(o.g) - 2)); f = i - k; S = o.shape[k] if len(o.g) == 1 else (1 - f) * o.shape[k] + f * o.shape[k + 1]; lv = np.array([np.interp(g, o.G, c) for c in o.t.T]); return 10 ** ((S + lv[:, None]) / 10) * (CLOSE if S.shape[1] == len(CLOSE) else 1.)
 def residual(s, r, h):
     """What thump and ring, with this hit's own departures, leave over -> energy per band every half millisecond around its contact."""
     n = len(h['x']); g = h['p'][2]; _, P = nz.cols(s, h['p'], n); a, d = r.size(g, r.dev.get((h['layer'], h['rep']), 0.)); m = np.exp((-r.d + 2j * np.pi * r.f) * r.sh.get((h['layer'], h['rep']), 0.)); q = h['x'] - nz.tones(s, h['p'], n) - r.wave((a * m, d * m + 0 * a), h['p'], P, n)
@@ -64,7 +65,7 @@ def course_of(s, r, groups, G):
 def hit(s, v, g, rng, vary=1., dur=.6, bend=1., split=False, ring=1., noise=1.):
     """One hit from a patch: thump + ring + noise. g = force (dB), vary = amount of natural variation, bend = amount of pitch bend."""
     n = int(dur * SR); dc, nb = v.draw(rng) if vary else (np.zeros(v.n), np.zeros(NB)); w = float(s.width(g)); p = (0., w, g); keep = s.B; s.B = keep * bend; y = nz.tones(s, p, n, dc=vary * dc); _, P = nz.cols(s, p, n); s.B = keep; q = s.ring.wave(k2.draw(s.ring, g, rng, vary), p, P, n, bend=bend > 0); y, q = s.eq(y, g), s.eq(q, g)
-    e = s.course(g) * (1. if hasattr(s, 'old') else 10 ** (s.eq.at(g, TAU)[3:] / 10)); t = np.arange(n) / SR - LEAD; F = rd.bands(rng.standard_normal(n)); z = sum(f * np.sqrt(np.interp(t, TAU, k, left=0, right=0)) * 10 ** (vary * a / 20) for f, k, a in zip(F, e, nb)); return (y, q, z) if split else y + ring * q + noise * z
+    e = s.course(g); e = e * (1. if hasattr(s, 'old') else 10 ** (s.eq.at(g, TAU[:e.shape[1]])[3:] / 10)); t = np.arange(n) / SR - LEAD; F = rd.bands(rng.standard_normal(n)); z = sum(f * np.sqrt(np.interp(t, TAU[:len(k)], k, left=0, right=0)) * 10 ** (vary * a / 20) for f, k, a in zip(F, e, nb)); return (y, q, z) if split else y + ring * q + noise * z
 def match(s, v, G, want, rounds=6, n=6):
     """Renders copies over the whole force range and corrects thump, ring and noise together, per band and moment, until the levels land on 'want' [force, moment, band]."""
     keep = v.band; v.band = 0.; s.eq = Eq(G)
@@ -87,7 +88,7 @@ def trend(D):
     The two lowest bands are the thump itself and keep their own behaviour."""
     x = (MID[2:] - MID[2:].mean()) / MID[2:].std(); A = np.stack([x ** 0, x, x ** 2], 1); return np.concatenate([D[..., :2], D[..., 2:] @ (A @ np.linalg.pinv(A)).T], -1)
 def full(name):
-    t = time.time(); src = name.split('_')[0] + '24'; s, H = pickle.load(open(f'{kicks.OUT}/thump_{name}.pkl', 'rb')); s.lp = ringany.LP; r = Ring(name); P = {(h['layer'], h['rep']): h['p'] for h in H}; LV = sorted({h['layer'] for h in H}); X = nz.real(LV, src)
+    t = time.time(); src = name.split('_')[0] + '24'; s, H = pickle.load(open(f'{kicks.OUT}/thump_{name}.pkl', 'rb')); s.lp = ringany.LP; r = Ring(name); P = {(h['layer'], h['rep']): h['p'] for h in H}; LV = sorted({h['layer'] for h in H}); bad = stray.known(src); X = [h for h in nz.real(LV, src) if (h['layer'], h['rep']) not in bad]
     for h in X: h['p'] = P[h['layer'], h['rep']]
     heard(X); g = np.array([h['p'][2] for h in X]); L = np.array([h['layer'] for h in X]); ring_wobble(r, [r.dev[h['layer'], h['rep']] for h in X if (h['layer'], h['rep']) in r.dev], np.array([h['p'][2] for h in X if (h['layer'], h['rep']) in r.dev])); s.ring = r; s.hiss = hiss_of(src)
     for h in X:                                                                           # how each hit's thump departs from the patch

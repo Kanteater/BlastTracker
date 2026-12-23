@@ -1,14 +1,21 @@
 # Second kick: a muffled one (Big Rusty dampened 24", close mic), 2026-12-23
 
-## User's test of the second try (newest)
-Page `Kick copy test 5 (muffled).html`: **4 of 12 found.** Full copy: 0 of 6 (the copy was taken for the real drum every time). One-hit copy: 4 of 6 (missed at strengths 9 and 11).
-User: "we're very close already"; they were listening for very subtle differences. What misled them: a "glitchy kind of fluttering" in the ring of many REAL hits, which they took for a flaw of the copy.
+## Third version: noisy takes left out (newest)
+**User's test of the second try** (`Kick copy test 5 (muffled).html`): **4 of 12 found.** Full copy 0 of 6 (taken for the real drum every time), one-hit copy 4 of 6 (missed at strengths 9 and 11).
+What misled them: a "glitchy kind of fluttering" in the fade of many REAL hits, worst in pairs 5 and 3. Told apart side by side, they find the full copy better than the real drum at strength 9 and lower. "We're very close already."
 
-**The flutter is in the recordings, and most likely the drum itself.** Around 110-250 Hz the fading ring swells back (pair 3's real hit: up about 7 dB at 80 ms, again at 150-210 ms), 25-35 times a second.
-Close tones near 111, 122, 146-151 and 166 Hz go in and out of step. The same swelling pattern comes back in different strengths (likeness 0.8-0.9 between neighbours from strength 3 to 9, 0.4-0.5 above), so it isn't a one-off glitch.
-Whether it's the two heads, the shell or the room can't be told from one mic. The copies have it too, weaker (wobble at strength 9: real 4.8 dB, full copy 2.7, one-hit 4.2) and less alike from hit to hit.
-Not chased further: the goal is plausible, not identical. If wanted later: a "flutter" control = how far the low ring's close tones are apart and how strong.
-Labelled page with the same twelve pairs, plus the ring on its own: `research/listen/Kick side by side (muffled).html` (`side_page.py`).
+**Cause, very likely: extra knocks in the recordings.** 12 of 56 takes have one or more moments in the fade, mostly 220-320 ms after the hit, 250-500 Hz, that their sister takes don't have (up to +26 dB). Pairs 5 and 3 are both among them.
+Probably the beater bouncing back, or a rattle; one mic can't settle it. All are at strength 11 or below, none at 12-14. `stray.py` finds them; the scripts now skip them. The user does NOT want this modelled.
+(Take numbers from 1, strength/take: 1/3, 2/1, 2/3, 4/2, 4/4, 5/3, 7/2, 7/3, 8/2, 10/1, 10/2, 11/1.)
+
+Separate and milder: the low ring (110-170 Hz) swells back at 80 and 150-210 ms in clean takes too, because of close tones (111, 122, 146-151, 166 Hz). The copies have a weaker version. Left alone.
+
+**It had leaked into the full copy**: too much 250-500 Hz at 240-340 ms, then an abrupt cut at 350 ms where the measured noise ended. Relearned from the 44 clean takes, and the noise now runs to 450 ms with a soft close.
+At 320 ms, 250-500 Hz against the hit: clean takes -46 dB, before -32, now -39. Hit-to-hit spread above 200 Hz is down too (0.6-1.4 to 0.4-1.0 dB).
+The thump was NOT refitted (it only answers below 300 Hz), and the one-hit copy's source hit (strength 14, take 1) is clean.
+Labelled page: `research/listen/Kick side by side 2 (muffled).html` (`side_page.py rusty`): clean real takes, this copy, the earlier copy. **This version is not judged by the user yet.**
+
+For every new drum: run `stray.py` first, next to `audit.py`. The first kick has 3 of 49 (strengths 1 and 2), not removed there. Earlier tables below compare against all takes.
 
 ## Second try, after the user's blind test
 Listening page: `research/listen/Kick copy test 5 (muffled).html`, with before/after rows.
