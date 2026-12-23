@@ -19,6 +19,7 @@ SETS = Sets(anechoic=lambda: anech('BD_REG'), anechoic_damped=lambda: anech('BD_
             rusty24_open=lambda: vlrr('BigRustyDrums/Samples/kick_24_nodamp/kick/kick/*vl*.flac'),     # rusty24 is the DAMPENED drum, this is the same drum undampened
             unruly20=lambda: vlrr('UnrulyDrums/Samples/k20/in/**/kick_clean_vl*.flac'), unruly20_out=lambda: vlrr('UnrulyDrums/Samples/k20/out/**/kick_clean_vl*.flac'),
             naked=lambda: naked('TEQT'), naked_sub=lambda: naked('FHW3'), sm=sm)
+SETS.update(unruly24=SETS['unruly20'], sm24=sm)          # the scripts for copying want names that end in 24
 def measure(name):
     H = []
     for p, layer, rep in SETS[name]():
