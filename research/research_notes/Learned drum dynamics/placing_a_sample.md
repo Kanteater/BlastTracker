@@ -1,7 +1,7 @@
 # Telling the system where in the velocity range a sample sits (23 Dec 2026)
 
 The user's idea: a sample need not be the hardest hit. Say "muffled kick, about 80%" and work up as well as down from there.
-Page: `research/listen/Kick, guessing the harder hits.html`. **User's verdict: pending.**
+Page: `research/listen/Kick, guessing the harder hits.html`. **User's verdict:** half sounds more natural on both kicks. Calling a kick 75-80% gets "a little more high end dynamics from it without compromising plausibility much"; below that it "starts to fall apart", "but that's really all i was hoping for anyway".
 
 ## How it works
 - The kick settings were measured from soft up to a real drum's hardest hit. A sample at 80% therefore has the last 20% covered by measurement; only beyond 100% is a guess with nothing behind it.
@@ -36,6 +36,8 @@ For scale: real hardest hits differ from each other by 1.4 / 0.8 dB, and a copy 
 - The first comparison was unfair (a fixed start point) and made guesses look worse than they are: 11.4 dB instead of 5.4 in the worst case.
 
 ## Next, with the user's go
-- A "how much the tone changes" control per sound, starting at about half for muffled kicks.
+- Done: half is now the starting value for muffled kicks (`anykick.HOWMUCH`; open stays at full, untested). The JMIND copies were made before that, with the full setting.
+- Useful range for placing a sample: about 75-100%. By the numbers 65% still beat turning the hit up, but the ear decides.
+- In the plugin: "how much the tone changes" as a knob per sound.
 - Learn the settings from several drums instead of one.
 - Test wrong placement: a 100% hit called 80%, and the other way round.
