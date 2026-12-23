@@ -18,7 +18,10 @@ fade in after 8 ms (real repeats start almost alike, then drift apart); noise on
 - Still weak: strength 1 (thump 11% slow, knock +3, click -4 dB) and strength 2 (9% dull, thump speed varies twice as much as it should).
 - The ring was learned from ALL repeats, so there is no unseen-hit claim for it. The left-out-strengths test was not repeated.
 - Lesson: sizing many close tones separately per hit is shaky and looks like random variation. Solve the shared ring first, departures second.
-- New blind test: `research/listen/Kick copy test 2.html`. **Verdict pending.** Checks: `judge2.py` (ring by pitch and time, slide path), `picture.py` (pictures of sound).
+- **User's blind test of the second copy (2026-12-23): 5 of 8, "basically guessing", "a win".** They expect to do better after hearing the real drum first.
+  By strength: hard hits (4 and 5) 5 of 5 found, softer hits (2 and 3) 0 of 3 found. Few pairs, and the split was noticed afterwards, but hard hits are where to polish.
+- **Goal set by the user: "plausibly realistic", not "sounds exactly like the real drum".** So a test should not play the real drum first.
+- Page: `research/listen/Kick copy test 2.html`. Checks: `judge2.py` (ring by pitch and time, slide path), `picture.py` (pictures of sound).
 - Order: the first-try scripts below, then `ring.py 0..5`, `ring_shared.py 0..5`, `kick2.py fit`, `judge.py kick2`, `judge2.py`, `copy_page.py`.
 
 ---
