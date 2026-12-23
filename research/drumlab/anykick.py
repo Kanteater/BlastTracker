@@ -64,14 +64,14 @@ def course_of(s, r, groups, G):
     lv = np.array(lv); t = np.array([np.interp(G, np.array(gs)[np.isfinite(c)], c[np.isfinite(c)]) if np.isfinite(c).any() else np.full(len(G), -130.) for c in lv.T]).T; return Course(gs, np.array([np.where(np.isfinite(q), q, -60.) for q in shape]), G, t)
 def crush(y, top, rate, bits, g=-17.):
     """An effect on the finished hit, for sounds from old trackers and samplers: hard clipper at 'top', then decimator (rate in Hz, bits), each point held without interpolation. It never changes the drum itself.
-    The rounding is as coarse, against the hit, on a soft hit as on a hard one: as if every strength had been sampled at full level and then turned down."""
+    The rounding is as coarse, against the hit, on a soft hit as on the recorded one: as if every strength had been sampled at full level and then turned down. Hits harder than the recorded one push further into the same ceiling."""
     n = len(y); low = rate < SR; y = np.clip(nz.sosfiltfilt(nz.butter(6, .479 * rate, fs=SR, output='sos'), y) if low else y, -top, top)
     if low: y = np.interp(np.arange(int(n * rate / SR)) * SR / rate, np.arange(n), y)
     step = top / 2 ** (bits - 1) * min(1., 10 ** ((g + 17) / 20)); y = np.round(y / step) * step; return y[np.minimum((np.arange(n) * rate / SR).astype(int), len(y) - 1)] if low else y
 def hit(s, v, g, rng, vary=1., dur=.6, bend=1., split=False, ring=1., noise=1.):
     """One hit from a patch: thump + ring + noise. g = force (dB), vary = amount of natural variation, bend = amount of pitch bend."""
-    own = g; g = g + getattr(s, 'up', 0.); n = int(dur * SR); dc, nb = v.draw(rng) if vary else (np.zeros(v.n), np.zeros(NB)); w = float(s.width(g)); p = (0., w, g); keep = s.B; s.B = keep * bend; y = nz.tones(s, p, n, dc=vary * dc, raw=True); _, P = nz.cols(s, p, n); s.B = keep; q = s.ring.wave(k2.draw(s.ring, g, rng, vary), p, P, n, bend=bend > 0); y, q = s.eq(y, g), s.eq(q, g); y = np.clip(y, -s.clip, s.clip) if getattr(s, 'clip', 0) else y
-    e = s.course(g); e = e * (1. if hasattr(s, 'old') else 10 ** (s.eq.at(g, TAU[:e.shape[1]])[3:] / 10)); t = np.arange(n) / SR - LEAD; F = rd.bands(rng.standard_normal(n)); z = sum(f * np.sqrt(np.interp(t, TAU[:len(k)], k, left=0, right=0)) * 10 ** (vary * a / 20) for f, k, a in zip(F, e, nb)); return (y, q, z) if split else crush(y + ring * q + noise * z, *s.crush, g=own) if getattr(s, 'crush', None) else y + ring * q + noise * z
+    g = g + getattr(s, 'up', 0.); n = int(dur * SR); dc, nb = v.draw(rng) if vary else (np.zeros(v.n), np.zeros(NB)); w = float(s.width(g)); p = (0., w, g); keep = s.B; s.B = keep * bend * (10 ** (-s.m * max(g + 17., 0.) / 10) if getattr(s, 'hold', False) else 1.); y = nz.tones(s, p, n, dc=vary * dc, raw=True); _, P = nz.cols(s, p, n); s.B = keep; q = s.ring.wave(k2.draw(s.ring, g, rng, vary), p, P, n, bend=bend > 0); y, q = s.eq(y, g), s.eq(q, g); y = np.clip(y, -s.clip, s.clip) if getattr(s, 'clip', 0) else y
+    e = s.course(g); e = e * (1. if hasattr(s, 'old') else 10 ** (s.eq.at(g, TAU[:e.shape[1]])[3:] / 10)); t = np.arange(n) / SR - LEAD; F = rd.bands(rng.standard_normal(n)); z = sum(f * np.sqrt(np.interp(t, TAU[:len(k)], k, left=0, right=0)) * 10 ** (vary * a / 20) for f, k, a in zip(F, e, nb)); return (y, q, z) if split else crush(y + ring * q + noise * z, *s.crush, g=g) if getattr(s, 'crush', None) else y + ring * q + noise * z
 def match(s, v, G, want, rounds=6, n=6):
     """Renders copies over the whole force range and corrects thump, ring and noise together, per band and moment, until the levels land on 'want' [force, moment, band]."""
     keep = v.band; v.band = 0.; s.eq = Eq(G)
@@ -131,6 +131,18 @@ def swap_curve(s, m, w):
 def share(c, much):
     """Only a share of a behaviour's change of TONE: how far every band moves against the lowest one. The change of loudness stays."""
     return c if much == 1 else c[..., :1] + much * (c - c[..., :1])
+HIGH = np.arange(len(ALLB)) > 2
+def harder(s, v, G, rise, rounds=6, n=6):
+    """Hits above a recorded hit whose thump already sits at the ceiling: the DRUM gets louder and brighter, as if there were no ceiling, and then runs further into it.
+    (Matching what comes out of the clipper can't work there: the thump can't get louder, so the ringing tones were blown up instead and the pitch went wrong.)
+    Below 200 Hz nothing is corrected: the thump grows with force by itself. The bend is held at the recorded hit's own amount ('hold'): the low ringing tones were learned around that
+    exact pitch drop, and with a stronger one they stop fitting, swell by 11 dB and drown the thump."""
+    s.hold = True; top, band = s.clip, v.band; s.clip = 0; v.band = 0.; k0 = int(np.argmin(np.abs(G + 17.))); look = lambda g, seed: core.db(np.mean([10 ** (parts(hit(s, v, g, np.random.default_rng(seed + j), 1., .25), LEAD) / 10) for j in range(n)], 0)); base = look(G[k0], 500)
+    for k in np.nonzero(G > -17. + 1e-6)[0]:
+        want = base + rise(G[k:k + 1])[0]; s.eq.t[k] = s.eq.t[k0]
+        for i in range(rounds): e = look(G[k], 500 + 10 * i) - want; s.eq.t[k] = np.clip(s.eq.t[k] - (.9 if i < rounds - 2 else .6) * np.where(np.isfinite(e), e, 0.) * HIGH, -40, 25)
+        print(f'  {G[k] + 17:+.1f} dB above the recorded hit, before the ceiling: levels above 200 Hz off target {np.sqrt(np.nanmean(e[:, 3:] ** 2)):.1f} dB')
+    s.clip, v.band = top, band
 HOWMUCH = dict(muffled=.5)          # Big Rusty changes about twice as much as two other muffled kicks, and half sounded more natural to the user (placing_a_sample.md). Open is untested, so it stays at 1
 def one(name, kind='open', out='borrowed', wobble=1., up=0., much=None):
     """One recorded hit -> a drum for every strength. up = how far below the hardest that hit was, in dB of force (0 = it is the hardest; the whole range is about 21 dB, so 80% is about 4).   much = how strongly its tone follows force, against the drum the setting came from (1 = the same, .5 = half as much; drums differ here; left out = the kind's own starting value).
@@ -141,7 +153,9 @@ def one(name, kind='open', out='borrowed', wobble=1., up=0., much=None):
     rng = np.random.default_rng(8); K = len(s.f); D = []; c = s.c[0]
     for o in b['off']:                                                                    # a hit's low-band departures -> gain and phase of every thump tone
         d = np.interp(np.log(s.f), MID[:4], np.nan_to_num(o[:4])); ph = np.interp(np.log(s.f), MID[:4], rng.standard_normal(4) * np.nanstd(b['off'][:, :4], 0) * .115); z = (c[:K] - 1j * c[K:2 * K]) * 10 ** (d / 20) * np.exp(1j * ph); D.append(np.r_[z.real, -z.imag, c[2 * K:] * 10 ** (np.nan_to_num(o[1]) / 20)] - c)
-    v = Wobble(np.array(D) * wobble, b['off'][:, 3:] * wobble, np.asarray(b['marks']) + up, b['sd']); G = np.linspace(-38., -16.5, 9) + up; G = np.unique(np.r_[G, -17.]) if up else G; floor = core.db(h['bg'] * .06) - 6; e0 = np.where(np.isfinite(h['E']), h['E'], floor); want = lambda g: np.maximum(e0 + trend(ch('W', g)), floor); s.course = course_of(s, r, [X], G); low = core.db(h['bg'])[None] - 14; match(s, v, G, np.maximum(np.where(np.isfinite(h['M']), h['M'], low) + trend(ch('M', G)), low)); v.band = .7; s.up = up
+    v = Wobble(np.array(D) * wobble, b['off'][:, 3:] * wobble, np.asarray(b['marks']) + up, b['sd']); G = np.linspace(-38., -16.5, 9) + up; G = np.unique(np.r_[G, -17.]) if up else G; floor = core.db(h['bg'] * .06) - 6; e0 = np.where(np.isfinite(h['E']), h['E'], floor); want = lambda g: np.maximum(e0 + trend(ch('W', g)), floor); s.course = course_of(s, r, [X], G); low = core.db(h['bg'])[None] - 14; match(s, v, G, np.maximum(np.where(np.isfinite(h['M']), h['M'], low) + trend(ch('M', G)), low))
+    if up and getattr(s, 'clip', 0): harder(s, v, G, lambda g: trend(ch('M', g)))
+    v.band = .7; s.up = up
     pickle.dump((s, v, dict(name=src, G=G, want=want(G), hit=(h['layer'], h['rep']), kind=kind, up=up, much=much)), open(f'{kicks.OUT}/any_{name}_{out}.pkl', 'wb')); print(f'{K} thump tones, {len(r.f)} ring tones ({time.time() - t:.0f}s)')
 def load(file):
     s, v, i = pickle.load(open(f'{kicks.OUT}/any_{file}.pkl', 'rb'))

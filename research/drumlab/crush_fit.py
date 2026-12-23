@@ -4,7 +4,7 @@ import sys, pickle, numpy as np, core, kicks, noise as nz, anykick as ak, mids
 from scipy.signal import correlate
 SR = nz.SR; TOPS = [0, 1.2, 1.1, 1.05, 1., .97, .95, .92, .9, .85, .8, .7]
 def score(name, copy, rate, bits, tops=TOPS, n=8):
-    x = nz.real((1,), name + '24')[0]['x']; X = mids.centre(x); FX = core.db(mids.fine(x)); s, v, i = ak.load(copy); s.crush = None; Y = [ak.hit(s, v, -17., np.random.default_rng(q), 0., .5) for q in range(n)]; top = getattr(s, 'clip', 0) or np.median([np.abs(y).max() for y in Y])
+    x = nz.real((1,), name + '24')[0]['x']; X = mids.centre(x); FX = core.db(mids.fine(x)); s, v, i = ak.load(copy); s.crush = None; Y = [ak.hit(s, v, -17. - getattr(s, 'up', 0.), np.random.default_rng(q), 0., .5) for q in range(n)]; top = getattr(s, 'clip', 0) or np.median([np.abs(y).max() for y in Y])
     lag = int(np.argmax(correlate(core.bp(x, SR, 25, 300, 2)[:9000], core.bp(Y[0], SR, 25, 300, 2)[:9000], 'full'))) - 8999; o = []
     for c in tops:
         H = [np.roll(ak.crush(y, c * top, rate, bits) if c else y, lag) for y in Y]; K = np.median([mids.centre(h) for h in H], 0); D = core.db(np.mean([mids.fine(h) for h in H], 0)) - FX; D = D - np.median(D)          # overall volume doesn't count
