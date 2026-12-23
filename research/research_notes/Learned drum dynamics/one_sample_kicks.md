@@ -1,7 +1,7 @@
 # One sample in, a playable kick out (23 Dec 2026)
 
 First test on a sound that isn't one of the measured drums: **"BassDrum 6", sample 1 of JMIND.IT**.
-Page: `research/listen/JMIND kick, two kick settings.html` (not in git). **User's verdict on the first copy:** the muffled setting is the better fit, but in the mids the sample dips and then rises ("darker then brighter") while the copy only falls, which makes the copy sound more like a real kick than the sample. Second copy: see "Second try" below, not yet heard by the user.
+Page: `research/listen/JMIND kick, two kick settings.html` (not in git). **User's verdict on the first copy:** the muffled setting is the better fit, but in the mids the sample dips and then rises ("darker then brighter") while the copy only falls, which makes the copy sound more like a real kick than the sample. Second copy: see the second and third try below.
 
 ## The sample
 - 8-bit mono, 4076 points at 13150 Hz = 0.31 s, no loop. The song always plays it at C-5, full volume, 270 times.
@@ -32,36 +32,38 @@ Page: `research/listen/JMIND kick, two kick settings.html` (not in git). **User'
 `bash anysound.sh <wav> <name> <start ms> <clip|clean> "<page title>"`: about a minute, everything including the page. Checked from scratch: same quality, though the fit isn't identical every time.
 Parts: `itkick.py`, `onesample.py`, `thump.py ... fall=68 start=73 upto=900`, `overdrive.py`, `ringany.py`, `anykick.py one <name> <open|muffled> <out>`, `cmpone.py`, `setting_check.py`, `one_page.py`.
 
-## Second try: the lo-fi chain (`hot.py`)
-Page: `research/listen/JMIND kick 2, dip and rise.html` (sample, new copy, earlier copy; also mids only, and the decimator at four settings).
+## Second try, dropped: learning the drum again through the clipper
+Commit `0982e0e` (`hot.py`) has it. Thump, ring and hiss were relearned so that the clipped, decimated result matched the sample. The hard hit came very close (mids off by 0.21 octaves instead of 0.53).
+**User's verdict: "very weird and warbly" on everything but the hardest hits.** Most likely cause: a patch of 200-450 Hz hiss, added to fill the hard hit's tail, which the kick setting then turned up on soft hits. At 120-150 ms, against the hit's peak:
 
-**Why the sample dips and rises.** It was recorded so hot that the thump pins the wave at the limit until about 77 ms. While it is pinned, no hiss gets through. When it lets go, the hiss is suddenly there: brighter. The first copy added clean hiss after the clipper, so nothing choked it. It also had 5-10 dB too much at 240-700 Hz around 80-150 ms, mostly from its broad hiss layer, which covered the rise.
-
-**What changed.** Thump, ring and hiss are summed, then clipped, then decimated together (`anykick.lofi`, on when a patch has `lofi = (rate, bits)`). Learned again through that chain:
-1. `lift`: the flat tops hide the real wave, so the model fills them in; the ring is fitted on that.
-2. `polish`: all tone sizes at once, equal to the sample where the wave is free, at least up to the limit where it is pinned.
-3. `learn`: the hiss is adjusted until the OUTPUT of the chain matches. No hiss below 700 Hz until 45 ms after the last flat top. The bands above half the sample rate are off: the decimator makes them.
-4. `set`: open or muffled behaviour as before, but the hard hit is left exactly as learned. Each setting learns the hard hit itself, because their bend rules differ.
-
-**Hard hit against the sample** (muffled setting):
-
-| | earlier | new |
+| | old muffled copy | relearned |
 |---|---|---|
-| tone of the mids over time, 20-200 ms, off by | 0.53 octaves | 0.21 (open setting 0.16) |
-| tone of the mids at 28 / 76 / 92 ms (sample 410 / 1928 / 1859 Hz) | 451 / 1322 / 1216 | 485 / 1935 / 1556 |
-| gaps in the hiss while pinned (sample 34 dB) | 8 dB | 35 dB |
-| level in fine steps, 200 Hz-12 kHz, off by | 4.6 dB | 3.9 dB (chance alone gives about 2.9) |
-| waves alike, 200-400 / 400-900 Hz | 79 / 41% | 90 / 64% |
+| hardest | -45 dB | -45 dB |
+| 6 dB softer | -52 | -40 |
+| 12 dB softer | -56 | -39 |
+| 19 dB softer | -53 | -34 |
 
-**The decimator (the user's idea).** It does not make the swoop: 0.21 without it, 0.20 with it. It makes the grit: everything above 6.6 kHz in this sample is mirror images from the low sample rate, and with it the top matches within 1-2 dB. Bits hardly matter here: 8 and 16 measure the same.
+**Lesson:** whatever only exists because of the clipping must not be put into the drum. Always listen to and measure the soft hits, not just the hit that was matched.
 
-**Still off:** too dark at 12 ms (1144 against 1602 Hz). 300-450 Hz is 6 dB too loud in the first 10 ms. 200-300 Hz is 5-8 dB too quiet after 100 ms and at 40-60 ms.
+## Third try, the user's idea: old copy, clipping and decimation as an effect at the end
+`anykick.crush` (on when a patch has `crush = (ceiling, rate, bits)`), set by `crush_fit.py`. Page: `research/listen/JMIND kick, old copy plus clip and decimate.html`. **User's verdict: pending.**
+- The drum itself is the first copy, untouched. Rate and bits are the sample's own (13150 Hz, 8 bits). The one thing chosen is the ceiling: 0.92 of the thump's flat top, where the hiss is choked as deeply as in the sample.
+- **Why the sample dips and rises:** it was recorded so hot that the thump pins the wave until about 77 ms and no hiss gets through. When it lets go, the hiss is suddenly there.
 
-**Soft hits** (the user: match the hard hit, see what happens): nothing clips below about -3 dB, so the choking and the rise shrink as hits get softer. The mids end up darker for longer, and the late hiss stays.
+| hard hit | sample | old, muffled | with effect, muffled | with effect, open |
+|---|---|---|---|---|
+| gaps in the hiss while pinned | 34 dB | 8 | 34 | 34 |
+| centre of the mids at 68 ms | 986 Hz | 1276 | 575 | 668 |
+| at 76 ms | 1928 Hz | 1322 | 1204 | 1262 |
+| at 84 ms | 1728 Hz | 1149 | 1046 | 1473 |
+| mids off, 20-200 ms | | 0.54 octaves | 0.61 | 0.61 |
 
-**The fit varies from run to run.** The copy on the page is the best of about a dozen variants. The script from scratch gave 0.33 (muffled) and 0.30 (open) with the right start, and in that run the earlier recipe gave 0.31 on this measure, so "0.53 to 0.21" flatters the change. The hiss gaps are the steadier proof: 8-9 dB with the old recipe every time, 26-36 dB with the new one. To do if this chain is kept: fit several times and keep the best.
+- So the effect makes the dip and the jump back up, but the dip is too deep and the rise stops short. The average error gets slightly worse, not better. After about 80 ms nothing clips, so what you hear there is the old drum, which has more low mids in its fade than the sample. No clipping or decimation can change that.
+- Also too dark at 12 ms (634 against 1602 Hz).
+- **Soft hits are the old drum.** At 3 dB below the hardest, 3% of the first 80 ms is clipped; from 6 dB down, none. Lows and mids change by 0.5 dB at most. The decimator dulls 2-6 kHz by about 1 dB and adds its own grit above 6.6 kHz.
+- From scratch: same choking, same pattern (mids 0.49 -> 0.58 muffled, 0.36 -> 0.53 open).
 
-One command: `LOFI="13150 8" bash anysound.sh <wav> <name> 4.29 clip "<page title>"` (about 70 s). The start matters: with 0 the tick is included and the result is worse. Checks: `mids.py <name> <copy> ...`.
+One command: `CRUSH="13150 8" bash anysound.sh <wav> <name> 4.29 clip "<page title>"`. The start matters: with 0 the tick is included and the result is worse. Checks: `mids.py <name> <copy> ...`.
 
 ## Next, once the user has listened
 - Fair test: a real kick neither setting has seen (Unruly 20"), one hard hit in, compared with its real soft hits.

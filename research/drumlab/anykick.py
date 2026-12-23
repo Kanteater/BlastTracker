@@ -62,16 +62,16 @@ def course_of(s, r, groups, G):
         L = core.db((10 ** (o / 10) * nz.DT)[:, e60].sum(1)); bad = (e > 2.5 * bg)[:, e60].sum(1) < 12; shape.append(np.where(bad[:, None], np.nan, o - L[:, None])); lv.append(np.where(bad, np.nan, L)); gs.append(np.median([h['p'][2] for h in S]))
     for k in range(len(shape) - 2, -1, -1): shape[k] = np.where(np.isfinite(shape[k]), shape[k], shape[k + 1])          # bands hidden by hiss take the next harder shape
     lv = np.array(lv); t = np.array([np.interp(G, np.array(gs)[np.isfinite(c)], c[np.isfinite(c)]) if np.isfinite(c).any() else np.full(len(G), -130.) for c in lv.T]).T; return Course(gs, np.array([np.where(np.isfinite(q), q, -60.) for q in shape]), G, t)
-def lofi(y, top, rate, bits, g=-17.):
-    """The end of the chain for sounds from old trackers and samplers: everything together into a hard clipper, then the decimator (rate in Hz, bits), each point held without interpolation.
+def crush(y, top, rate, bits, g=-17.):
+    """An effect on the finished hit, for sounds from old trackers and samplers: hard clipper at 'top', then decimator (rate in Hz, bits), each point held without interpolation. It never changes the drum itself.
     The rounding is as coarse, against the hit, on a soft hit as on a hard one: as if every strength had been sampled at full level and then turned down."""
-    n = len(y); y = nz.sosfiltfilt(nz.butter(6, .479 * rate, fs=SR, output='sos'), y) if rate < SR else y; y = np.clip(y, -top, top)
-    if rate < SR: y = np.interp(np.arange(int(n * rate / SR)) * SR / rate, np.arange(n), y)
-    step = top / 2 ** (bits - 1) * min(1., 10 ** ((g + 17) / 20)); y = np.round(y / step) * step; return y[np.minimum((np.arange(n) * rate / SR).astype(int), len(y) - 1)] if rate < SR else y
+    n = len(y); low = rate < SR; y = np.clip(nz.sosfiltfilt(nz.butter(6, .479 * rate, fs=SR, output='sos'), y) if low else y, -top, top)
+    if low: y = np.interp(np.arange(int(n * rate / SR)) * SR / rate, np.arange(n), y)
+    step = top / 2 ** (bits - 1) * min(1., 10 ** ((g + 17) / 20)); y = np.round(y / step) * step; return y[np.minimum((np.arange(n) * rate / SR).astype(int), len(y) - 1)] if low else y
 def hit(s, v, g, rng, vary=1., dur=.6, bend=1., split=False, ring=1., noise=1.):
     """One hit from a patch: thump + ring + noise. g = force (dB), vary = amount of natural variation, bend = amount of pitch bend."""
-    n = int(dur * SR); dc, nb = v.draw(rng) if vary else (np.zeros(v.n), np.zeros(NB)); w = float(s.width(g)); p = (0., w, g); keep = s.B; s.B = keep * bend; y = nz.tones(s, p, n, dc=vary * dc, raw=True); _, P = nz.cols(s, p, n); s.B = keep; q = s.ring.wave(k2.draw(s.ring, g, rng, vary), p, P, n, bend=bend > 0); y, q = s.eq(y, g), s.eq(q, g); y = np.clip(y, -s.clip, s.clip) if getattr(s, 'clip', 0) and not hasattr(s, 'lofi') else y
-    e = s.course(g); e = e * (1. if hasattr(s, 'old') else 10 ** (s.eq.at(g, TAU[:e.shape[1]])[3:] / 10)); t = np.arange(n) / SR - LEAD; F = rd.bands(rng.standard_normal(n)); z = sum(f * np.sqrt(np.interp(t, TAU[:len(k)], k, left=0, right=0)) * 10 ** (vary * a / 20) for f, k, a in zip(F, e, nb)); return (y, q, z) if split else y + ring * q + noise * z if not hasattr(s, 'lofi') else lofi(y + ring * q + noise * z, s.clip, *s.lofi, g)
+    n = int(dur * SR); dc, nb = v.draw(rng) if vary else (np.zeros(v.n), np.zeros(NB)); w = float(s.width(g)); p = (0., w, g); keep = s.B; s.B = keep * bend; y = nz.tones(s, p, n, dc=vary * dc, raw=True); _, P = nz.cols(s, p, n); s.B = keep; q = s.ring.wave(k2.draw(s.ring, g, rng, vary), p, P, n, bend=bend > 0); y, q = s.eq(y, g), s.eq(q, g); y = np.clip(y, -s.clip, s.clip) if getattr(s, 'clip', 0) else y
+    e = s.course(g); e = e * (1. if hasattr(s, 'old') else 10 ** (s.eq.at(g, TAU[:e.shape[1]])[3:] / 10)); t = np.arange(n) / SR - LEAD; F = rd.bands(rng.standard_normal(n)); z = sum(f * np.sqrt(np.interp(t, TAU[:len(k)], k, left=0, right=0)) * 10 ** (vary * a / 20) for f, k, a in zip(F, e, nb)); return (y, q, z) if split else crush(y + ring * q + noise * z, *s.crush, g=g) if getattr(s, 'crush', None) else y + ring * q + noise * z
 def match(s, v, G, want, rounds=6, n=6):
     """Renders copies over the whole force range and corrects thump, ring and noise together, per band and moment, until the levels land on 'want' [force, moment, band]."""
     keep = v.band; v.band = 0.; s.eq = Eq(G)
