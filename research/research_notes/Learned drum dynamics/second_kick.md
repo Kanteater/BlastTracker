@@ -1,7 +1,34 @@
 # Second kick: a muffled one (Big Rusty dampened 24", close mic), 2026-12-23
 
+## Second try, after the user's blind test (newest)
+Listening page: `research/listen/Kick copy test 5 (muffled).html`, with before/after rows. **Not judged by the user yet.**
+
+**User's test of the first try: 6 of 12, but not guessing.** 6 of 6 against the one-hit copy, 0 of 6 against the full copy: they heard an odd high-mid ringing, took it for a flaw in the recording, and called the copy real.
+They can tell them apart now that they know. On the one-hit copy they heard a downward swoop, lower than the ringing and more like noise than a tone. One of the two "sounds like a basketball bouncing".
+
+**Ringing (full copy): found.** A few ring tones (1.6, 1.7, 2.95, 3.07 kHz) took over 2 seconds to fade: fitted to hiss inside a 70-90 ms stretch, then ringing on.
+Strongest late tone above its surroundings (100-180 ms): real 9-11 dB, first try 16-17, now 11-12.
+Fix: no tone may ring much longer than the stretch it was measured on (`slow` in `ringany.py`); the measured noise fills the rest.
+
+**Swoop (one-hit copy): three measured faults, all fixed. Which one the user heard is not proven** (the page has a "before, no bend" button for that).
+1. Bend too slow (60 ms; the real drum's is over in 20) and half the ring tones slid with it. One hit can't show how the bend fades or which tones follow. Now the bend's curve is borrowed from the first kick (it even fits the hit better: 1.7% left over against 2.0%) and ring tones don't bend.
+2. Everything in a pitch range got softer together. On both real kicks, softer hits lose the burst (3-11 ms) faster than the first click, and in the low mids faster than the tail. `Eq` in `anykick.py` now works per band AND moment; both copies are matched that way.
+3. The first kick's own bumps were borrowed along with its behaviour: a burst about 14 dB too strong near 530 Hz and a hole of about 12 dB near 280 Hz at medium strength. Now only the smooth trend over pitch is borrowed (`trend`), except in the two lowest bands.
+
+| dB rms off, strengths 2 / 5 / 8 / 11 / 14 | 25-120 Hz | 120 Hz-1 kHz | 1-16 kHz |
+|---|---|---|---|
+| Full copy, now | 0.6 0.4 0.3 0.4 0.5 | 1.7 1.8 1.8 1.5 2.0 | 1.7 1.2 1.3 1.3 1.3 |
+| One-hit copy, now | 1.1 0.9 1.4 1.0 0.3 | 7.5 6.5 5.0 1.6 1.0 | 5.3 3.3 3.7 2.7 1.8 |
+
+(First try is in the table below.) Better from medium to hard. **Soft one-hit hits are not better in the mids** (strength 2: 7.5 against 6.2 before) and worse in the highs at strengths 1-2: their mid tail still dies 7-10 dB too fast.
+This drum's tail holds up better on soft hits than the first kick's, so "how much tail soft hits keep" is another per-drum difference, like "how fast it gets dull".
+
+Fair warning: faults 2 and 3 were found by looking at this drum's soft hits, so the one-hit result is no longer a blind prediction. A third kick would be the clean test.
+
+# First try
+
 Question: do the engine and the copying method from the first (anechoic, ringy) kick work on a dry rock-style kick? 14 strengths x 4 repeats, CC0.
-Listening page: `research/listen/Kick copy test 4 (muffled).html` (not in git; rebuild with `kit_page.py rusty`). **Not judged by the user yet.**
+Listening page: `research/listen/Kick copy test 4 (muffled).html` (not in git). Judged by the user: see above.
 
 ## Two copies
 - **Full copy**: sound and behaviour measured from all strengths. 15 thump tones, 131 ring tones, measured noise.

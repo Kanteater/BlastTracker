@@ -29,6 +29,7 @@ class Patch:
             if each: s.sh = np.r_[1., x[2 * K + 2:]]
         def J(x): put(x); s.gains(H); return np.concatenate([s.res(h, h['p']) for h in H])
         lo = np.r_[np.full(K, 3.), np.full(K, 0.), -9, .3, np.full(K - 1 if each else 0, -.5)]; hi = np.r_[np.full(K, 7.1), np.full(K, 6.6), 9, 1.5, np.full(K - 1 if each else 0, 2.)]
+        if getattr(s, 'mlock', None): lo[2 * K + 1], hi[2 * K + 1] = s.mlock - .01, s.mlock + .01          # one single hit can't tell how the bend fades: use a known drum's curve
         r = least_squares(J, np.clip(x, lo + 1e-6, hi - 1e-6), x_scale=np.r_[np.full(K, .02), np.full(K, .3), .2, .1, np.full(K - 1 if each else 0, .3)], diff_step=1e-4, max_nfev=n, bounds=(lo, hi)); put(r.x); s.gains(H)
 if __name__ == '__main__':
     t = time.time(); v = sys.argv[1]; H = load(); T = pickle.load(open(f'{kicks.OUT}/engine_tones.pkl', 'rb')); P0 = {1: 13., 2: 11., 3: 9., 4: 7.5, 5: 6.5}

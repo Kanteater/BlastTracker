@@ -21,8 +21,9 @@ def basis(h, f, d, b): t = h['t'] + h['sh']; Z = np.exp((-np.asarray(d)[:, None]
 def amps(h, f, d, b, lam=1e-3): Q = basis(h, f, d, b); G = Q @ Q.T; c = np.linalg.solve(G + lam * np.diag(np.diag(G)), Q @ h['y']); return c, h['y'] - c @ Q
 if __name__ == '__main__':
     t0 = time.time(); name, n = sys.argv[1], int(sys.argv[2]); one = len(sys.argv) > 3; s, H = pickle.load(open(f'{kicks.OUT}/thump_{name}.pkl', 'rb')); s.lp = LP; lo, hi, R, dur, kmax = BANDS[n]; X = data(s, H, name.split('_')[0] + '24', lo, hi, R, dur); A = [h for h in X if h['rep'] % 2 == 0]; U = [h for h in X if h['rep'] % 2]
-    if one: kmax = max(6, kmax * 2 // 3)
-    T = A[::max(1, len(A) // 9)]; F, Dm, Bn = [q.ravel() for q in np.meshgrid(np.arange(np.log(lo), np.log(hi), .006 if lo > 100 else .02), np.array([60, 120, 220, 400, 700, 1200]) * (.4 if lo < 100 else 1.) / 8.686, [0., 1.], indexing='ij')]; F = np.exp(F); f, d, b = np.zeros(0), np.zeros(0), np.zeros(0); log = []; pre = []
+    if one: kmax = max(6, kmax * 2 // 3)          # and no bending tones: one single hit can't tell which ones bend
+    slow = 1.5 / dur          # no tone may ring much longer than the stretch it was measured on: such tones were hiss, and rang on as a ping
+    T = A[::max(1, len(A) // 9)]; F, Dm, Bn = [q.ravel() for q in np.meshgrid(np.arange(np.log(lo), np.log(hi), .006 if lo > 100 else .02), np.array([60, 120, 220, 400, 700, 1200]) * (.4 if lo < 100 else 1.) / 8.686, [0.] if one else [0., 1.], indexing='ij')]; F = np.exp(F); Dm = np.maximum(Dm, slow * 1.02); f, d, b = np.zeros(0), np.zeros(0), np.zeros(0); log = []; pre = []
     for h in T: Q = basis(h, F, Dm, Bn); a, z = Q[:len(F)], Q[len(F):]; pre.append((a, z, (a ** 2).sum(1), (z ** 2).sum(1), (a * z).sum(1)))
     err = lambda S: 100 * np.mean([(amps(h, f, d, b)[1] ** 2).sum() for h in S]) if S else np.nan
     while len(f) < kmax and time.time() - t0 < 30:
@@ -30,7 +31,7 @@ if __name__ == '__main__':
         for h, (a, z, rr, ii, ri) in zip(T, pre): r = amps(h, f, d, b)[1] if len(f) else h['y']; u, w = a @ r, z @ r; q = q + (ii * u ** 2 - 2 * ri * u * w + rr * w ** 2) / (rr * ii - ri ** 2 + 1e-9)
         for z in f: q = np.where(np.abs(F / z - 1) < .01, 0, q)
         j = q.argmax(); f, d, b = np.append(f, F[j]), np.append(d, Dm[j]), np.append(b, Bn[j]); K = len(f)
-        r = least_squares(lambda x: np.concatenate([amps(h, np.exp(x[:K]), np.exp(x[K:]), b)[1] for h in T]), np.r_[np.log(f), np.log(d)], x_scale=np.r_[np.full(K, .01), np.full(K, .3)], diff_step=1e-5, max_nfev=3, bounds=(np.r_[np.full(K, np.log(lo * .85)), np.full(K, 1.)], np.r_[np.full(K, np.log(hi * 1.15)), np.full(K, 5.4)])); f, d = np.exp(r.x[:K]), np.exp(r.x[K:]); log.append((err(A), err(U)))
+        r = least_squares(lambda x: np.concatenate([amps(h, np.exp(x[:K]), np.exp(x[K:]), b)[1] for h in T]), np.r_[np.log(f), np.log(d)], x_scale=np.r_[np.full(K, .01), np.full(K, .3)], diff_step=1e-5, max_nfev=3, bounds=(np.r_[np.full(K, np.log(lo * .85)), np.full(K, np.log(slow))], np.r_[np.full(K, np.log(hi * 1.15)), np.full(K, 5.4)])); f, d = np.exp(r.x[:K]), np.exp(r.x[K:]); log.append((err(A), err(U)))
     o = np.argsort(f); f, d, b = f[o], d[o], b[o]; K = len(f); g = np.array([h['g'] for h in X]); raw = np.array([core.db((h['e'] / np.linalg.norm(h['W'])) ** 2) for h in X]); kap = np.polyfit(g + 22, raw, 1)[0] if not one else 1.
     for h in X: h['a'] = 10 ** (kap * (h['g'] + 22) / 20); h['u'] = powers(h['g'])
     def shared(S, lam=3e-3):
