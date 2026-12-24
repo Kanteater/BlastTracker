@@ -20,11 +20,14 @@ class Score:
             N = 1 << 17; p = weights(np.fft.rfftfreq(N, 1 / SR)); rb = np.fft.irfft(p, N); ac = np.fft.irfft(np.abs(np.fft.rfft(w, N)) ** 2, N) / (w ** 2).sum(); k = np.r_[np.arange(n), N - np.arange(n, 0, -1)]; q = np.zeros((len(FC), 2 * n)); q[:, :n] = rb[:, :n] * ac[:n]; q[:, -n:] = rb[:, -n:] * ac[-n:]; Wn = np.maximum(np.fft.rfft(q).real[:, ::2], 0)
             f = np.fft.rfftfreq(n, 1 / SR); e = 1 / (24.7 * (4.37 * f / 1e3 + 1)); e[(f < 20)] *= .3; e[f > 16000] = 0; P = X.abs() ** 2; s = num(P); j = np.arange(len(f)); lo = np.maximum(0, np.floor(j * .84 - .5).astype(int)); hi = np.minimum(len(f), np.ceil(j * 1.19 + 1.5).astype(int)); cs = np.r_[np.zeros((1, m)), np.cumsum(s, 0)]; sm = (cs[hi] - cs[lo]) / (hi - lo)[:, None]
             o.R.append(dict(n=n, h=h, w=T(w), X=X, A=T(A), W=T(Wn), e=T(e / e.sum())[:, None], sm=T(sm), fl=T(FLOOR * hush(f) * (w ** 2).sum())[:, None]))
-        n = 2048; h = 512 if not long else 1024; w = np.hanning(n + 1)[:-1]; o.sw = (n, h, T(w)); o.sW = T(weights(np.fft.rfftfreq(n, 1 / SR))); P = num(o.sW @ (o.stft(o.x, *o.sw).abs() ** 2)); Q = np.pad(P, 1, mode='edge'); o.sP = T(np.max([Q[1 + i:Q.shape[0] - 1 + i, 1 + j:Q.shape[1] - 1 + j] for i in (-1, 0, 1) for j in (-1, 0, 1)], 0)); o.se = T(P.max() * 10 ** -4.5 * hush(FC)[:, None] ** .5)
+        n = 2048; h = 512 if not long else 1024; w = np.hanning(n + 1)[:-1]; o.sw = (n, h, T(w)); o.sW = T(weights(np.fft.rfftfreq(n, 1 / SR))); P = num(o.sW @ (o.stft(o.x, *o.sw).abs() ** 2)); Q = np.pad(P, 1, mode='edge'); near = [Q[1 + i:Q.shape[0] - 1 + i, 1 + j:Q.shape[1] - 1 + j] for i in (-1, 0, 1) for j in (-1, 0, 1)]; o.sP = T(np.max(near, 0)); o.sM = T(np.min(near, 0)); o.se = T(P.max() * 10 ** -4.5 * hush(FC)[:, None] ** .5)
+    def sN(o, f):
+        """the recipe's noise in the stress test's bands: what is noise can't drop out"""
+        P = o.env2(f['E']).detach(); m = o.sP.shape[1]; i = torch.clamp(torch.arange(m, device=P.device) * o.sw[1] // o.g, max=P.shape[1] - 1); return (o.sW @ o.sW.T) @ P[:, i] * (o.sw[2] ** 2).sum()
     def stress(o, f):
-        """the same recipe with a longer, weaker push and with a shorter, stronger one, at the same loudness: nothing may jump out that wasn't in the recording (tones that hide behind each other do). A bend may move a tone into the next band, so neighbours count too"""
-        j = 0.; tau = torch.exp(f['ltau'])
-        for a, b in ((1.35, .3), (1.15, .65), (.85, 1.6)): P = o.sW @ (o.stft(tones(f, o.n, tau=tau * a, B=b) + push(f, o.n, tau * a), *o.sw).abs() ** 2); j = j + (torch.relu(10 * torch.log10((P + o.se) / (o.sP + o.se)) - 1.) ** 2).mean()
+        """the same recipe with a longer, weaker push and with a shorter, stronger one, at the same loudness: nothing may jump out that wasn't in the recording (tones that hide behind each other do), and nothing may drop out (tones that only add up at this one strength do). A bend may move a tone into the next band, so neighbours count too"""
+        j = 0.; tau = torch.exp(f['ltau']); N = o.sN(f)
+        for a, b in ((1.35, .3), (1.15, .65), (.85, 1.6)): P = o.sW @ (o.stft(tones(f, o.n, tau=tau * a, B=b) + push(f, o.n, tau * a), *o.sw).abs() ** 2); over = 10 * torch.log10((P + o.se) / (o.sP + o.se)); lost = 10 * torch.log10((o.sM + o.se) / (P + N + o.se)); j = j + (torch.relu(over - 1.) ** 2 + torch.relu(lost - 1.) ** 2).mean()
         return .15 * j
     def stft(o, y, n, h, w): return torch.stft(y, n, h, window=w, center=True, pad_mode='constant', return_complex=True)
     def env2(o, E): return torch.exp(E @ o.Ig / DB) * o.ong

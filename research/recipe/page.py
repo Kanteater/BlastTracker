@@ -1,14 +1,7 @@
 """The listening page for the first recipes.   python page.py   (bp-venv, after render.py)   -> ../listen/First recipes.html"""
-import os, io, sys, json, base64, numpy as np, soundfile as sf
-H = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, H); sys.path.insert(0, H + '/../drumlab'); from bands import *; from sounds import *; from slap import kweight; OUT = H + '/../out/recipe/'
+from shell import *; from sounds import *
 P = dict(np.load(OUT + 'page.npz')); RE = {n: np.load(OUT + n + '_all.npz') for n in SOUNDS}; GU = {n: np.load(OUT + f'guess_{n}.npz') for n in SOUNDS}; OLDK = {n: np.load(OUT + f'old_{n}.npz') for n in OLD}
-NAME = dict(groove='Groove Bias kick', sm='SM Drums kick', kick='Rock kick', snare='Snare, 14-inch birch', explosion='Your explosion'); A = {}; K = {}
-def loud(y): w = int(.4 * SR); return np.sqrt(np.mean([kweight(np.r_[y[i:i + w], np.zeros(max(0, w - len(y[i:]))), np.zeros(64)]) ** 2 for i in range(0, max(1, min(len(y), int(1.6 * SR)) - w + 1), w)]))
-def clip(key, y, d=0.):
-    """d = how loud it should be played at natural loudness, dB"""
-    if key in A: return key
-    y = np.asarray(y, float)[LEAD - 90:].copy(); y = y[:int(.7 * SR)] if len(y) < SR else y; m = min(len(y) // 5, 4000); y[-m:] *= np.linspace(1, 0, m) ** 2; y[:60] *= np.linspace(0, 1, 60); p = np.abs(y).max(); b = io.BytesIO(); sf.write(b, y / p * .97, SR, 'PCM_16', format='FLAC'); A[key] = base64.b64encode(b.getvalue()).decode(); l = loud(y); K[key] = [p / l, p / l * 10 ** (d / 20)]; return key
-ROWS = {}; row = lambda sec, title, *b: ROWS.setdefault(sec, []).append([title, [q for q in b if q]]); B = lambda t, keys, gap=.6: [t, keys if isinstance(keys, list) else [keys], gap]
+NAME = dict(groove='Groove Bias kick', sm='SM Drums kick', kick='Rock kick', snare='Snare, 14-inch birch', explosion='Your explosion')
 for n in ('groove', 'sm', 'kick', 'snare', 'explosion'):
     x = np.load(OUT + n + '.npy'); g = 0 if n != 'explosion' else 4.8; row('same', NAME[n], B('Recording', clip(n + ':x', x), g), B('Recipe', clip(n + ':own', P[n + ':own']), g), B('Recipe, only the tones', clip(n + ':tones', P[n + ':tones']), g), B('Recipe, only the noise', clip(n + ':noise', P[n + ':noise']), g))
 PICK = dict(groove=['12', '11', '10', '9', '8', '7', '6'], sm=['31_2', '27_2', '23_2', '19_2', '15_2', '11_2'], snare=['9_2', '8_2', '7_2', '6_2', '4_2', '2_2', '1_2'], kick=['27', '19', '13', '9', '6', '3']); info = {}
@@ -41,11 +34,8 @@ rock = [(0, 'groove', 1), (4, 'snare', .85), (6, 'groove', .55), (7, 'snare', .1
 r = np.random.default_rng(3); fast = [(i, 'sm', float(np.clip((.95 if i % 8 == 0 else .8 if i % 2 == 0 else .62) + .1 * r.standard_normal(), 0, 1))) for i in range(32)] + [(i, 'snare', float(np.clip(.88 + .1 * r.standard_normal(), 0, 1))) for i in (4, 12, 20, 28)]
 roll = [(i, 'snare', float(np.clip(.1 + .85 * i / 31 + .06 * r.standard_normal(), 0, 1))) for i in range(32)]
 LO = dict(rock=beat(60 / 100 / 4, 2, rock), fast=beat(60 / 170 / 4, 2, fast), roll=beat(60 / 150 / 4, 2, roll))
-ms = max(v[0] for v in K.values()); mn = max(v[1] for v in K.values()); D = dict(audio=A, gain={k: [round(v[0] / ms, 5), round(v[1] / mn, 5)] for k, v in K.items()}, rows=ROWS, loops=LO)
-kit = open(H + '/../drumlab/kit_page.html').read(); css = kit[kit.index('<style>'):kit.index('</style>') + 8]; vp = open(H + '/../drumlab/velocity_page.py').read(); live = vp[vp.index('let hear=0'):vp.index("'''\nhtml = head")]
-sec = lambda i: f'<div class="card" id="{i}"></div>'; drum = lambda n, t: f'<h3>{NAME[n]}</h3><p class="u">{t}</p>' + sec('run_' + n) + f'<details><summary>One velocity at a time</summary>{sec("by_" + n)}</details>'
-html = f'''<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>First recipes</title><meta name="viewport" content="width=device-width,initial-scale=1">{css}<style>h3{{font-size:16px;margin:22px 0 0}}summary{{cursor:pointer;margin:6px 0;color:var(--u)}}</style></head><body><main>
-<h1>First recipes</h1><p class="u">BlastTracker. Use headphones, and start quiet.</p>
+sec = card; drum = lambda n, t: f'<h3>{NAME[n]}</h3><p class="u">{t}</p>' + sec('run_' + n) + f'<details><summary>One velocity at a time</summary>{sec("by_" + n)}</details>'
+save('First recipes', f'''<h1>First recipes</h1><p class="u">BlastTracker. Use headphones, and start quiet.</p>
 <p>Everything called Recipe is made from scratch: tones, noise and a strike. No recording plays in it. Each recipe was written by the same fitter from <b>one</b> recorded hit.</p>
 <p><label><input type="radio" name="g" value="0" checked> Same loudness</label><label><input type="radio" name="g" value="1"> Natural loudness</label></p>
 <h2>1. Is it the same sound?</h2>{sec('same')}
@@ -57,12 +47,4 @@ html = f'''<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Fir
 <h2>5. The explosion, soft to hard</h2><p>It behaves like a muffled kick, stretched to its own length. There is no right answer here.</p>{sec('boom')}
 <h2>6. Handles pushed too far</h2><p>On purpose. The question is whether they fall apart in a good way or a bad way.</p>{sec('hand')}
 <h2>7. Mixed recipes</h2><p>The tones and strike of one sound with the noise of another.</p>{sec('mix')}
-</main><script>
-const D={json.dumps(D)};const $=s=>document.querySelector(s);let ac,buf={{}},live=[],timers=[],mg;const out=()=>{{if(!mg){{mg=ac.createGain();mg.gain.value=.7;mg.connect(ac.destination)}}return mg}};
-const raw=w=>{{const s=atob(w),u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i);return ac.decodeAudioData(u.buffer)}};
-async function get(k){{ac??=new AudioContext();if(ac.state!='running')await ac.resume();return buf[k]??=await raw(D.audio[k])}}
-function stop(){{live.forEach(n=>{{try{{n.stop()}}catch(e){{}}}});live=[];timers.forEach(clearTimeout);timers=[];document.querySelectorAll('button.on').forEach(b=>b.classList.remove('on'))}}
-async function play(btn,keys,gap){{const q=await Promise.all(keys.map(get)),m=+$('input[name=g]:checked').value;stop();btn.classList.add('on');const t0=ac.currentTime+.06;q.forEach((b,j)=>{{const s=ac.createBufferSource(),g=ac.createGain();s.buffer=b;g.gain.value=D.gain[keys[j]][m];s.connect(g).connect(out());s.start(t0+j*gap);live.push(s)}});timers.push(setTimeout(()=>btn.classList.remove('on'),((q.length-1)*gap+q[q.length-1].duration+.1)*1000))}}
-for(const id in D.rows)for(const[t,bs]of D.rows[id]){{const r=document.createElement('div');r.className='row';r.innerHTML='<b></b>';r.firstChild.textContent=t;for(const[l,k,gap]of bs){{const b=document.createElement('button');b.textContent=l;b.setAttribute('aria-label',t+': '+l);b.onclick=()=>play(b,k,gap);r.append(b)}}document.getElementById(id).append(r)}}
-{live}</script></body></html>'''
-f = H + '/../listen/First recipes.html'; open(f, 'w').write(html); print(f, round(len(html) / 1e6, 1), 'MB,', len(A), 'clips; loudest needed gain', round(ms, 1), 'quietest', round(min(v[0] for v in K.values()), 1))
+''', LO)

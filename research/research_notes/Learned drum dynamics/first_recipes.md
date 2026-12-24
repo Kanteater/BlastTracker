@@ -1,6 +1,6 @@
 # First recipes: sounds built from scratch, played like drums (24 December 2026)
 
-Code: `research/recipe/`. Page: `research/listen/First recipes.html` (not in git). Nobody has listened yet; everything below is measurement.
+Code: `research/recipe/`. Page: `research/listen/First recipes.html` (not in git). The user's first reaction: "wait, this is awesome". Everything below is measurement.
 
 ## What it is
 - **Recipe** = up to ~50 tones (pitch, loudness curve, fade, share of the bend), 30 noise bands with loudness curves (new noise every hit), one strike. `engine.py` plays it; no recording is used.
@@ -47,3 +47,17 @@ Short sounds on the processor, three starts side by side: 1.5 to 2.5 minutes. Ex
 
 ## Run it
 `targets.py` (bp-venv) → `measure.py` (bp-venv) → `fits.sh 5 50 <names>` → `all.sh <names>` (guesses and checks) → `render.py` (modifier-venv) → `page.py` (bp-venv).
+
+# The JMIND kick (24 December 2026)
+Page: `research/listen/JMIND kick from a recipe.html`. The user hasn't listened yet. Same fitter, no clipper, no decimator, nothing set for this sample except its start (4.29 ms, to skip the tick) and "muffled kick at 80%".
+
+- 17 tones, about 15 s of fitting on the processor. One fresh hit is 1.6 dB off the recording.
+- **The mids go darker, then brighter, as in the sample** (centre at 25 / 55 / 76 ms: sample 460 / 723 / 2021 Hz, three fresh hits 511-1184 / 1330-1883 / 1381-1868). The old engine never managed the rise. The dip is still a bit shallow: hiss 4-6 dB too loud from 20 to 35 ms.
+- 100% comes out much spikier than the sample (peak 12 dB over the level, the sample 5). There is no finish stage (clipping) yet to hold it.
+
+Three general things came out of it. The five sounds above were fitted before them:
+1. **Cut-off samples** (`single.py`): a sample still sounding when its file ends is fitted only up to there, and the recipe rings out by itself. Before, the fitter built the sudden stop and put a 9 dB bump in front of it.
+2. **Rumble under 20 Hz is removed first.** It was two thirds of this sample's tail. Without it the start with a real pitch bend (about 130 to 57 Hz) got the best score, not one that fakes the drop with separate tones.
+3. **The stress test also punishes what drops out**, not only what jumps out. Before, this kick lost about 12 dB of its first 20 ms at 8 dB softer, because its tones only added up at the recorded strength. Now it stays within 2 dB of the sample. SM Drums and Groove Bias never had the problem.
+
+Any other single sound: `single.py <wav> <name> [start ms]` -> `fits.sh 5 50 <name>` -> `solo.py <name> "<behaviour>" <percent>` -> `solo_page.py <name> "<title>"`. About a minute.
