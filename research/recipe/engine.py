@@ -31,7 +31,10 @@ class Clock:
         if n in cls._all: return cls._all[n]
         o = super().__new__(cls); cls._all[n] = o; o.n = n; t = (np.arange(n) - LEAD) / SR; o.kt = knots(n); o.t = T(np.maximum(t, 0)); o.on = T((t >= 0) * 1.); o.In = interp(t, o.kt).T; o.I = T(o.In); o.onn = np.sqrt(swell(t)) * (t >= 0); o.W = np.sqrt(weights(np.fft.rfftfreq(n, 1 / SR))); return o
 def share(r): return torch.sigmoid(r['sh'])
-def bend(r, C, B=1.): e = B * torch.exp(r['lB'] - torch.exp(r['lk']) * C.t); return torch.sqrt(1 + e) - 1
+def fall(r, C):
+    """the pitch drop: a plain exponential one, as on a drum head (lB, lk), times a freely drawn curve (b, at the knots) for everything that falls in another way. In tension, so pitch = sqrt(1 + fall)"""
+    return torch.exp(r['lB'] - torch.exp(r['lk']) * C.t + (r['b'] @ C.I if 'b' in r else 0.))
+def bend(r, C, B=1.): return torch.sqrt(1 + B * fall(r, C)) - 1
 def reach(f, tau): return 1 / (1 + (2 * math.pi * f * tau) ** 2)                    # how much of a tone a push of this length sets off
 def rise(C, tau): x = C.t / tau; return (1 - torch.exp(-x) * (1 + x)) * C.on
 def tones(r, n, dG=None, tau=None, B=1., each=False):

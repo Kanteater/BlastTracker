@@ -13,7 +13,7 @@ def show(t, B): print('  ' + t); [print(f'    {EB[b]:5.0f}-{EB[b + 1]:<6.0f}' + 
 if __name__ == '__main__':
     name = sys.argv[1]; kind, own, given = SOUNDS[name]; R = np.load(OUT + name + '_all.npz'); G = np.load(OUT + f'guess_{name}.npz'); L = {k: level(R[k]) for k in R.files}; g = strengths(name, L); T = {k: tab([R[k]]) for k in L}; ok = {}
     for k in L: x = R[k]; N = table(np.r_[np.zeros(LEAD), x[-int(.12 * SR):]], np.array([0, .12]))[:, :1] - L[k]; ok[k] = (T[k] > T[k].max() - 45) & (T[k] > N + 6)
-    V = {'NEW: recipe + behaviour': {k: tab(G[k]) for k in L}, 'the hit itself, only turned': {k: T[own] for k in L}}
+    V = {'NEW: recipe + behaviour': {k: tab(G[k]) for k in L}, 'the hit itself, volume only': {k: T[own] for k in L}}
     if 'kick' in kind:
         sys.path.insert(0, H + '/../drumlab'); os.chdir(H + '/../drumlab'); import noise as nz, anykick as ak, overlay as ov; al = lambda y: np.roll(y, LEAD - int(np.argmax(np.abs(y) > .05 * np.abs(y).max())) + 22); top = -17. - (4.1 if name == 'kick' else 3.5 if name == 'groove' else 3.9)
         if name in OLD:

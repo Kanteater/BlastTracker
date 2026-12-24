@@ -16,16 +16,16 @@ def handles(r, tune=0., size=0., ring=1., bend=1., strike=1., noise=0., tone=0.,
     r = {k: (v.clone() if torch.is_tensor(v) else v) for k, v in r.items()}; n0 = r['n']; n = LEAD + int((sec or (n0 - LEAD) / SR * max(1, min(ring, 2.5))) * SR); k0, k1 = knots(n0), knots(n); f = np.exp(num(r['lf'])); d = np.exp(num(r['ld'])); t1 = np.where(k1 < .015, k1, .015 + (k1 - .015) / ring); M = interp(t1, k0).T; past = np.maximum(t1 - (n0 - LEAD) / SR, 0); E0 = num(r['E']); j = k0 > .4 * k0[-1]; j[-2:] = True; u = k0[j] - k0[j].mean(); slope = lambda Q: (Q[:, j] @ u) / (u ** 2).sum(); fall = lambda q: np.minimum(q, -120.)          # after the end of the recording everything goes on fading as fast as it did last, at least 120 dB a second
     G = np.einsum('kj,jm->km', num(r['G']), M) - 8.686 * d[:, None] * (t1 - k1)[None]; G = G + (fall(slope(num(r['G'])) - 8.686 * d) + 8.686 * d)[:, None] * past[None] if len(f) else G; E = np.einsum('bj,jm->bm', E0, M) + fall(slope(E0))[:, None] * past[None]; tau = math.exp(float(r['ltau'])); q = lambda F: np.clip(20 * np.log10(reach(F, tau * (strike - 1) / 2) if strike > 1 else reach(F, tau * strike) / reach(F, tau)), -60, 16)[:, None]          # softer = a layer of felt in between, which swallows more the higher it gets
     if size: E = np.array([np.interp(np.arange(len(FC)) - size / 4, np.arange(len(FC)), e) for e in E.T]).T
-    r.update(G=T(G + tone + q(f)), E=T(E + noise + q(FC)), lf=r['lf'] + (tune + size) * math.log(2) / 12, ltau=r['ltau'] + math.log(strike), push=r['push'] / strike, lB=r['lB'] + math.log(max(bend, 1e-4)), n=n); return r
-def hit(r, kind=None, d=0., seed=0, vary=1., amount=1., stretch=None, square=0, parts=False, waves=(0.,)):
-    """square: this many of the strongest tones become (rounded) square waves. waves: more than one strike, s after each other (a flam, a clap)"""
+    r.update(G=T(G + tone + q(f)), E=T(E + noise + q(FC)), lf=r['lf'] + (tune + size) * math.log(2) / 12, ltau=r['ltau'] + math.log(strike), push=r['push'] / strike, lB=r['lB'] + math.log(max(bend, 1e-4)), n=n, **(dict(b=T(num(r['b']) @ interp(k1, k0).T)) if 'b' in r else {})); return r
+def hit(r, kind=None, d=0., seed=0, vary=1., amount=1., stretch=None, square=0, parts=False, waves=(0.,), follow=1.):
+    """square: this many of the strongest tones become (rounded) square waves. follow: 1 = the pitch drop shrinks on softer hits (drums), 0 = always the same drop (drum machines). waves: more than one strike, s after each other (a flam, a clap)"""
     rng = np.random.default_rng(seed); n = r['n']; kt = knots(n); f = np.exp(num(r['lf'])); st = life(r) if stretch is None and kind else (stretch or 1.); y = np.zeros(n); z = np.zeros(n)
     for w, t0 in enumerate(waves):
         tab = np.zeros((len(FM), len(MM)))
         if kind: tab = amount * d * _B[kind + '|slope'] + (vary * (rng.standard_normal(len(_B[kind + '|vary'])) @ _B[kind + '|vary']).reshape(tab.shape) if vary else 0)
         dG = d + field(tab, f, kt, st) if len(f) else np.zeros((0, len(kt))); dE = d + field(tab, FC, kt, st); tau = torch.exp(r['ltau']) * 10 ** (-d / 120) * (math.exp(.05 * vary * rng.standard_normal()) if kind else 1)          # contact time ~ force^(-1/6), Hertz
         with torch.no_grad():
-            Y = num(tones(r, n, T(dG), tau, 10 ** (.04 * d), each=True)) if len(f) else np.zeros((1, n))          # the bend follows the force with the power .8 (measured on kicks)
+            Y = num(tones(r, n, T(dG), tau, 10 ** (.04 * d * follow), each=True)) if len(f) else np.zeros((1, n))          # the bend follows the force with the power .8 (measured on kicks)
             if square:
                 for k in np.argsort(-(Y ** 2).sum(1))[:square]: a = np.sqrt(np.maximum(np.convolve(Y[k] ** 2, np.ones(441) / 441, 'same') * 2, 1e-12)); Y[k] = a * np.tanh(5 * Y[k] / a) * .8
             a = Y.sum(0) + 10 ** (d / 20) * num(push(r, n, tau))

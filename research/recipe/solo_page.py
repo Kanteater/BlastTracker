@@ -6,7 +6,7 @@ if len(sys.argv) > 4:
     def old(p, seed): y = ak.hit(s, v, -17. + dB(p), np.random.default_rng(seed), 1.); i = int(np.argmax(np.abs(y) > .05 * np.abs(y).max())); return np.r_[np.zeros(LEAD), y][max(0, i - 22):][:LEAD + int(.6 * SR)]
 else: old = None
 row('same', 'One hit', B('Recording', clip('x', x), gap), B('Recipe', clip('own', P['own']), gap), *([B('Old engine, with clipper and crunch', clip('oldown', old(at, 1)), gap)] if old else [])); row('same', 'Back and forth', B('Recording, recipe, twice', ['x', 'own', 'x', 'own'], gap)); row('same', 'Taken apart', B('Only the tones', clip('tones', P['tones']), gap), B('Only the noise', clip('noise', P['noise']), gap))
-V = [('Recipe', lambda p, q: P[('p', 'q')[q] + str(p)])] + ([('Old engine', lambda p, q: old(p, 40 + p + q))] if old else []) + [('Recording, only turned', lambda p, q: x)]; L = (100, 90, 80, 60, 40, 20)
+V = [('Recipe', lambda p, q: P[('p', 'q')[q] + str(p)]), ('Recipe, same pitch drop at every velocity', lambda p, q: P[('f', 'g')[q] + str(p)])] + ([('Old engine', lambda p, q: old(p, 40 + p + q))] if old else []) + [('Recording, volume only', lambda p, q: x)]; L = (100, 90, 80, 60, 40, 20)
 for lab, f in V:
     for p in L: [clip(f'{lab}{p}{q}', f(p, q), dB(p)) for q in (0, 1)]
     row('run', lab, B('Soft to hard', [f'{lab}{p}0' for p in reversed(L)], gap * .75))
@@ -26,7 +26,7 @@ def beat(step, steps, hits, snare):
         o.append(y)
     m = max(np.abs(q).max() for q in o); return [wav(q / m * .9) for q in o]
 r = np.random.default_rng(9); LO = dict(beat=beat(60 / 104 / 4, 32, [(0, 95), (6, 55), (8, 85), (10, 60), (15, 40), (16, 95), (19, 55), (22, 70), (24, 90), (27, 45), (30, 65), (31, 80)], []), rock=beat(60 / 112 / 4, 32, [(0, 95), (3, 55), (6, 80), (10, 85), (16, 95), (18, 60), (22, 85), (25, 70), (27, 90)], [(4, 1), (12, 1), (20, 1), (28, 1)]), double=beat(60 / 180 / 4, 32, [(i, (95 if i % 8 == 0 else 80 if i % 2 == 0 else 66) + 5 * r.standard_normal()) for i in range(32)], [(4, 1), (12, 1), (20, 1), (28, 1)]))
-hear = ''.join(f'<button data-w="{i}" aria-pressed="{str(i == 0).lower()}"{" class=pick" if i == 0 else ""}>{t}</button>' for i, t in enumerate(['Recording, only turned', 'Recipe'] + (['Old engine'] if old else [])))
+hear = ''.join(f'<button data-w="{i}" aria-pressed="{str(i == 0).lower()}"{" class=pick" if i == 0 else ""}>{t}</button>' for i, t in enumerate(['Recording, volume only', 'Recipe'] + (['Old engine'] if old else [])))
 save(title, f'''<h1>{title}</h1><p class="u">BlastTracker. Use headphones, and start quiet.</p>{about}
 <p><label><input type="radio" name="g" value="0" checked> Same loudness</label><label><input type="radio" name="g" value="1"> Natural loudness</label></p>
 <h2>1. Is it the same sound?</h2>{card('same')}<h2>2. Soft to hard</h2>{card('run')}<details><summary>One velocity at a time</summary>{card('by')}</details>

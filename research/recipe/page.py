@@ -6,14 +6,14 @@ for n in ('groove', 'sm', 'kick', 'snare', 'explosion'):
     x = np.load(OUT + n + '.npy'); g = 0 if n != 'explosion' else 4.8; row('same', NAME[n], B('Recording', clip(n + ':x', x), g), B('Recipe', clip(n + ':own', P[n + ':own']), g), B('Recipe, only the tones', clip(n + ':tones', P[n + ':tones']), g), B('Recipe, only the noise', clip(n + ':noise', P[n + ':noise']), g))
 PICK = dict(groove=['12', '11', '10', '9', '8', '7', '6'], sm=['31_2', '27_2', '23_2', '19_2', '15_2', '11_2'], snare=['9_2', '8_2', '7_2', '6_2', '4_2', '2_2', '1_2'], kick=['27', '19', '13', '9', '6', '3']); info = {}
 for n, L in PICK.items():
-    g = strengths(n, {k: level(RE[n][k]) for k in RE[n].files}); top = max(g.values()); own = SOUNDS[n][1]; V = [('Real', lambda k: RE[n][k]), ('Recipe', lambda k: GU[n][k][0])] + ([('Old kick engine', lambda k: OLDK[n][k][0])] if n in OLD else []) + [('Recording, only turned', lambda k: RE[n][own])]
+    g = strengths(n, {k: level(RE[n][k]) for k in RE[n].files}); top = max(g.values()); own = SOUNDS[n][1]; V = [('Real', lambda k: RE[n][k]), ('Recipe', lambda k: GU[n][k][0])] + ([('Old kick engine', lambda k: OLDK[n][k][0])] if n in OLD else []) + [('Recording, volume only', lambda k: RE[n][own])]
     for lab, f in V:
         for k in L: clip(f'{n}:{lab}:{k}', f(k), g[k] - top)
     for lab, _ in V: row('run_' + n, lab, B('Soft to hard', [f'{n}:{lab}:{k}' for k in reversed(L)], .5))
     for k in L: row('by_' + n, f'{max(100 * (1 + (g[k] - top) / 21), 1):.0f}%' + (' (the hit it learned from)' if k == own else ''), *[B(lab, [f'{n}:{lab}:{k}'] * 2) for lab, _ in V])
 for n in ('groove', 'sm', 'snare'): row('vary', NAME[n], B('One recording, 8 times', [n + ':x'] * 8, .3), B('Recipe, 8 hits', [clip(f'{n}:v{s}', P[f'{n}:v{s}']) for s in range(8)], .3))
 row('vary', NAME['explosion'], B('Recipe, 3 hits', [clip(f'explosion:v{s}', P[f'explosion:v{s}']) for s in range(3)], 3.))
-for p in (100, 80, 60, 40, 20): row('boom', f'{p}%' + (' (where the recording sits)' if p == 80 else ''), B('Recipe', clip(f'explosion:p{p}', P[f'explosion:p{p}'], .21 * (p - 100)), 4.8), B('Recording, only turned', clip(f'explosion:x{p}', np.load(OUT + 'explosion.npy'), .21 * (p - 100)), 4.8))
+for p in (100, 80, 60, 40, 20): row('boom', f'{p}%' + (' (where the recording sits)' if p == 80 else ''), B('Recipe', clip(f'explosion:p{p}', P[f'explosion:p{p}'], .21 * (p - 100)), 4.8), B('Recording, volume only', clip(f'explosion:x{p}', np.load(OUT + 'explosion.npy'), .21 * (p - 100)), 4.8))
 HN = [('long', 'Ring much longer'), ('short', 'Ring much shorter'), ('soft', 'Soft beater'), ('hard', 'Hard beater'), ('big', 'Much bigger'), ('small', 'Much smaller'), ('bend', 'Big pitch drop'), ('square', 'Square waves'), ('flam', 'Four quick strikes'), ('hiss', 'Noise way up'), ('dry', 'No noise at all')]
 for k, t in HN: row('hand', t, *[B(dict(sm='Kick', snare='Snare', explosion='Explosion')[n], clip(f'{n}:{k}', P[f'{n}:{k}']), 5.) for n in ('sm', 'snare', 'explosion')])
 row('hand', 'Untouched, to compare', *[B(dict(sm='Kick', snare='Snare', explosion='Explosion')[n], n + ':own', 5.) for n in ('sm', 'snare', 'explosion')])

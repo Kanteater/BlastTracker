@@ -49,7 +49,7 @@ Short sounds on the processor, three starts side by side: 1.5 to 2.5 minutes. Ex
 `targets.py` (bp-venv) → `measure.py` (bp-venv) → `fits.sh 5 50 <names>` → `all.sh <names>` (guesses and checks) → `render.py` (modifier-venv) → `page.py` (bp-venv).
 
 # The JMIND kick (24 December 2026)
-Page: `research/listen/JMIND kick from a recipe.html`. The user hasn't listened yet. Same fitter, no clipper, no decimator, nothing set for this sample except its start (4.29 ms, to skip the tick) and "muffled kick at 80%".
+Page: `research/listen/JMIND kick from a recipe.html`. **User's verdict:** "this is working remarkably well for kicks, including the single-sample jmind". Same fitter, no clipper, no decimator, nothing set for this sample except its start (4.29 ms, to skip the tick) and "muffled kick at 80%".
 
 - 17 tones, about 15 s of fitting on the processor. One fresh hit is 1.6 dB off the recording.
 - **The mids go darker, then brighter, as in the sample** (centre at 25 / 55 / 76 ms: sample 460 / 723 / 2021 Hz, three fresh hits 511-1184 / 1330-1883 / 1381-1868). The old engine never managed the rise. The dip is still a bit shallow: hiss 4-6 dB too loud from 20 to 35 ms.
@@ -61,3 +61,18 @@ Three general things came out of it. The five sounds above were fitted before th
 3. **The stress test also punishes what drops out**, not only what jumps out. Before, this kick lost about 12 dB of its first 20 ms at 8 dB softer, because its tones only added up at the recorded strength. Now it stays within 2 dB of the sample. SM Drums and Groove Bias never had the problem.
 
 Any other single sound: `single.py <wav> <name> [start ms]` -> `fits.sh 5 50 <name>` -> `solo.py <name> "<behaviour>" <percent>` -> `solo_page.py <name> "<title>"`. About a minute.
+
+# The DEMON kick (24 December 2026)
+Page: `research/listen/DEMON kick from a recipe.html`. The user hasn't listened yet. A synth kick, nearly a square wave, sliding from about 320 to 33 Hz. The user: if it holds up here, snares are next.
+
+- **As the fitter was:** one fresh hit 1.5 dB off, but the slide was faked by 20 tones handing over to each other, so a pitch-drop handle did next to nothing.
+- **Now:** 17 tones, one hit 1.4 dB off, 98% of the wave under 300 Hz, one real slide (315 to 32 Hz). Without the drop it stands still at 28-32 Hz.
+
+What was wrong, none of it special to this kick:
+1. The pitch drop could only be a drum's (exponential). Now there is a **freely drawn curve** on top (`b` in the recipe). Old recipes play exactly as before (difference 0.0).
+2. The measuring step stopped listening partway through sounds with a big slide, and ignored anything resting under 30 Hz. The tone picker had the same fault and listened for a sliding tone only around its resting pitch. Both now follow the tone down.
+3. The stress test's noise estimate was zero just before the strike, and it punished honest slides. Fixed.
+
+**Did the real drums get worse? No** (one hit predicts the others, dB of miss): SM Drums 3.0 -> 2.6, Groove Bias 3.6 -> 3.5. SM Drums is a little less close to its own hit (one fresh hit 1.0 -> 1.3). Rock, the snare and the explosion are not refitted yet; the recipes the first page was made from are in `out/recipe/v1/`.
+
+**Open question for the user:** should the pitch drop shrink on softer hits, as on a real drum (at 20% this kick then starts near 145 Hz instead of 315), or stay the same, as on a drum machine (`follow=0`)? The page has both.
