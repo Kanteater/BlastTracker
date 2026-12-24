@@ -8,8 +8,17 @@ sys.modules["__main__"].Line = Line; sys.modules["__main__"].Patch = Patch
 from scipy.signal import butter, sosfiltfilt
 SR = 44100; LOW = butter(3, 1300, fs=SR, output='sos'); LEAD = 400 / SR; NB = [(200, 400), (400, 700), (700, 1200), (1200, 2000), (2000, 3000), (3000, 4200), (4200, 5800), (5800, 8000), (8000, 11000), (11000, 16000)]; HOP = 22; DT = HOP / SR; NE = 1400          # length of the noise envelopes (0.7 s)
 T = np.array([0, 1, 2, 3, 4, 5, 6, 8, 10, 13, 17, 22, 30, 40, 55, 75, 100, 140, 200]) / 1e3
+_X = np.arange(0, 60, .02); _T = (np.arange(4000) + .5) / 4000; _S = np.sin(np.pi * _T) ** 1.5; _S /= _S.sum(); SLOPE = np.maximum.accumulate(np.abs(np.array([(_S * np.exp(-2j * np.pi * x * _T)).sum() for x in _X]))[::-1])[::-1]          # how much of a tone a push of a given length excites (frequency x contact time), without the push's blind spots
+def steady(s, p, Z, n, sr, lead):
+    """For a drum known from ONE hit. The push has blind spots, at frequencies that depend on the contact time. A tone that sat near one got a big size to make up for it, and shot up on softer hits, whose contact is longer (a tom-like ring near 200 Hz).
+    A smaller pitch bend moves a tone out of a blind spot just the same. So the part of the thump above the push's main range (frequency x contact time over about 1) stays exactly the recorded one while the beater is on the skin, turned down along the push's overall slope.
+    After that its pitch glides as much as the softer hit's does. The low tones get the real, longer contact."""
+    w0, g0, B0 = s.steady; m = np.clip((s.f * max(p[1], w0) / 1e3 - 1.) / .3, 0, 1)
+    if (p[1] == w0 and p[2] == g0) or not (m > 0).any(): return Z
+    c = lead + p[0] / 1e3; F, _ = E.pulse(n, sr, c, w0 / 1e3); run = lambda g, B: E.body(F, sr, s.f, s.d, 10 ** (g / 20), B, s.m, 1, s.sh, getattr(s, 'fall', 0.)); Y, P0 = run(g0, B0); P1 = run(p[2], s.B)[1]; d = np.cumsum((P1 - P0) * (np.arange(n) / sr > c + w0 / 1e3)) / sr
+    q = np.interp(s.f * p[1] / 1e3, _X, SLOPE) / np.interp(s.f * w0 / 1e3, _X, SLOPE); return (1 - m)[:, None] * Z + (m * q)[:, None] * Y * np.exp(2j * np.pi * (s.f * s.sh)[:, None] * d)
 def cols(s, p, n, sr=SR, lead=LEAD):
-    t0, w, g = p; F, D = E.pulse(n, sr, lead + t0 / 1e3, w / 1e3); a = 10 ** (g / 20); Z, P = E.body(F, sr, s.f, s.d, a, s.B, s.m, 1, s.sh, getattr(s, 'fall', 0.))
+    t0, w, g = p; F, D = E.pulse(n, sr, lead + t0 / 1e3, w / 1e3); a = 10 ** (g / 20); Z, P = E.body(F, sr, s.f, s.d, a, s.B, s.m, 1, s.sh, getattr(s, 'fall', 0.)); Z = steady(s, p, Z, n, sr, lead) if getattr(s, 'steady', None) else Z
     F, D = [sosfiltfilt(LOW, q) for q in (F, D)]                                  # the push was fitted up to 1 kHz: no treble from its corners
     return a * np.concatenate([Z.real, Z.imag, [F / 300, D / 3e5]]), P
 def tones(s, p, n, dc=0., raw=False, **k):          # raw: before the clipper (samples recorded too hot, overdrive.py)

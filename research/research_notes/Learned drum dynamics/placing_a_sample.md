@@ -79,3 +79,28 @@ At its own spot: 95-99% the same wave below 200 Hz, 61% at 200-400; levels per b
 - In the plugin: "how much the tone changes" as a knob per sound.
 - Learn the settings from several drums instead of one.
 - Test wrong placement: a 100% hit called 80%, and the other way round.
+
+## The tom-like ring on quiet hits (23 Dec 2026)
+**User on Unruly, learned from the 100% hit:** "the ringing from your 67% and lower in the guess version sounds much higher pitched than on the real drum, almost like a tom sound. actually, i suspect the ring is just too high throughout the range, but it's masked by the louder slap". Both parts are right.
+
+**1. Quiet hits.** 90-93% of the guess's ring at 24-45% was ONE tone at 201 Hz (real drum: 28-31%, spread over 105-190 Hz); 190-260 Hz was 10-13 dB too loud.
+Cause: the beater push is a smooth pulse, which has blind spots (frequency x contact time about 1.75; at 8.5 ms that is 206 Hz). In the recorded hit this tone sat in one, so the fit gave it a huge size (25, its neighbours 0.4-5). A softer hit has a longer contact AND a smaller pitch bend, and both move the tone out of the blind spot: up to 19 dB louder against the thump. The matching then cut 200-400 Hz by up to 40 dB and still couldn't get rid of it.
+
+**Fix (`noise.steady`, `STEADY=1` for `anykick.py`, off by default until the user has heard it):** thump tones above the push's main range keep exactly the recorded hit's sound while the beater is on the skin, turned down along the push's overall slope (`SLOPE`). After that they glide as much as the softer hit does. The low tones are not touched. No rule per kick; the recorded hit itself stays the same.
+Tried and dropped: correcting only the size (lows wrong near 100%), size plus phase (worse), fixed contact time only (tone still 8 dB too loud, the bend gets it out), size and phase after the push (deep lows 3-7 dB down).
+
+Unruly from hit 8, real / before / fixed (ear-weighted centre of the ring at 30-90 ms, and share of the strongest tone at 90-250 ms):
+
+| | 24% | 45% | 67% | 80% | 100% |
+|---|---|---|---|---|---|
+| pitch, Hz | 156 / 197 / 164 | 153 / 193 / 169 | 156 / 176 / 176 | 166 / 175 / 183 | 184 / 197 / 198 |
+| strongest tone, % | 31 / 93 / 48 | 28 / 90 / 46 | 21 / 70 / 42 | 27 / 35 / 38 | 27 / 32 / 32 |
+| 190-260 Hz, copy minus real, dB | 13 -> 2 | 12 -> 3 | 10 -> 5 | 3 -> 2 | 0 -> 0 |
+
+Average miss over 40-500 Hz and all velocities, dB: Unruly 3.8 -> 2.9, SM Drums 3.6 -> 3.6, HQ Rock from 75% 3.6 -> 3.4, HQ Rock from 100% 4.8 -> 5.2 (worse). JMIND and DEMON practically unchanged.
+
+**2. All velocities.** The hit-to-hit variation raises the ring's pitch: Unruly at 100%, 30-90 / 90-250 ms: recorded hit 190 / 202 Hz, all four real takes 171-190 / 189-202, copy without variation 185 / 198, copy with variation 198 / 215. HQ Rock did the same (130 -> 140). NOT fixed yet.
+
+**HQ Rock's quiet hits are a special case.** From hard to about 12 dB softer, 200-400 Hz falls 0-13 dB against the thump in the other six sets (anechoic, damped, Big Rusty, Big Rusty open, SM, Unruly), which is what the muffled setting has. HQ Rock's softest hit falls 22-28 dB. Its loudness was evened out, so it was probably played much softer than 12%-steps suggest. Don't bend the setting to fit it.
+
+Pages: `Unruly kick, tom ring fixed.html`, `HQ Rock kick, tom ring fixed.html`. User's verdict: pending.
