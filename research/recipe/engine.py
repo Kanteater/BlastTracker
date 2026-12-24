@@ -8,6 +8,7 @@ A recipe is a dict of numbers, no audio:
           push    how much of the push itself is heard (its shape, its slope)
   bend    lB, lk  pitch factor sqrt(1 + B * exp(-k t)): highest at the hit, then falling
 """
+from scipy.ndimage import maximum_filter1d, uniform_filter1d
 import os, numpy as np, torch, math
 DEV = os.environ.get('DEV', 'cpu'); DT = torch.float32 if DEV == 'mps' else torch.float64; torch.set_default_dtype(DT)          # DEV=mps: the Mac's GPU, 32-bit only, and only from the Terminal panel
 def T(a): return torch.tensor(np.asarray(a, np.float32 if DEV == 'mps' else np.float64), device=DEV)
@@ -53,12 +54,12 @@ def noise(r, n, rng, dE=None):
     return y
 FIN = ('top', 'rate', 'bits')          # the finish, the last thing a hit goes through, put on after the fit and never part of it: ceiling, sampler rate, sampler bits. Without 'top' there is none
 def finish(r, y, d=0.):
-    """an old sampler: steps, a hard ceiling, rounding. Then whatever sits under 5 Hz goes, because lopsided clipping leaves an offset. d: strength in dB, so that soft hits are rounded as finely as loud ones"""
+    """an old sampler: steps, a hard ceiling, rounding. Then whatever sits under 5 Hz goes, because lopsided clipping leaves an offset. d: strength in dB, so that soft hits are rounded as finely as loud ones. For the same reason the rounding gets finer as the sound fades: its fizz would stay at one level otherwise, and ring on when the sound is long gone"""
     if 'top' not in r: return y
     n = len(y); top = float(r['top']); q = float(r['rate']) if 'rate' in r else 0; F = np.fft.rfftfreq(2 * n, 1 / SR); clip = lambda v: v / (1 + (np.abs(v) / top) ** 20) ** (1 / 20.)
     if q:
         s = SR / q; o = LEAD % s; p = o + np.arange(int((n - 2 - o) / s) + 1) * s; z = np.interp(p, np.arange(n), np.fft.irfft(np.fft.rfft(y, 2 * n) * np.clip((.48 * q - F) / (.02 * q), 0, 1))[:n]); z = clip(z)
-        if 'bits' in r: e = top / 2 ** (float(r['bits']) - 1) * min(1., 10 ** (d / 20)); z = np.round(z / e) * e
+        if 'bits' in r: w = int(.018 * q); v = uniform_filter1d(maximum_filter1d(np.abs(z), 2 * w + 1), w); e = np.maximum(top / 2 ** (float(r['bits']) - 1) * min(1., 10 ** (d / 20)) * v / (v.max() + 1e-12), 1e-9); z = np.round(z / e) * e
         u = (np.arange(n) + .5 - o) / s; j = np.floor(u).astype(int); w = np.clip(1 - (u - j) * s, 0, 1); m = len(p) - 1; z = z[np.clip(j, 0, m)] * (1 - w) + z[np.clip(j - 1, 0, m)] * w          # every point is held until the next one
     else:
         z = np.fft.irfft(np.fft.rfft(y, 2 * n), 8 * n)[:4 * n] * 4; z = np.fft.irfft(np.fft.rfft(clip(z), 8 * n)[:n + 1], 2 * n)[:n] / 4          # clipped at four times the rate, so it can't alias

@@ -6,10 +6,10 @@ def coarse(r, k):
     """crunch, k times coarser: sampler rate / k, and log2(k) bits fewer"""
     return dict(r, rate=r['rate'] / k, bits=r['bits'] - math.log2(k))
 if __name__ == '__main__':
-    name = sys.argv[1]; kind = sys.argv[2] if len(sys.argv) > 2 else 'muffled kick'; at = float(sys.argv[3]) if len(sys.argv) > 3 else 80.; r = load(OUT + name + '.npz'); st = life(r) if life(r) > 4 else 1.; r = handles(r, sec=max(.8, (r['n'] - LEAD) / SR)); q = dict(r, rate=T(11025.), bits=T(8.), top=T(.45)); f = OUT + name + '_fin.npz'; own = os.path.exists(f)
+    name = sys.argv[1]; kind = sys.argv[2] if len(sys.argv) > 2 else 'muffled kick'; at = float(sys.argv[3]) if len(sys.argv) > 3 else 80.; r = load(OUT + name + '.npz'); n0 = r['n']; st = life(r) if life(r) > 4 else 1.; r = handles(r, sec=max(.8, (r['n'] - LEAD) / SR)); q = dict(r, rate=T(11025.), bits=T(8.), top=T(.45)); f = OUT + name + '_fin.npz'; own = os.path.exists(f)
     if own: q.update({k: T(float(v)) for k, v in np.load(f).items() if k in FIN})
     h = lambda p, s, z, **k: hit(z, kind, .21 * (p - at), s, stretch=st, **k); o = dict(at=at, own=own); d = handles(q, drive=DRIVE)
-    o['clean'] = play(r, seed=5); o['full'] = play(d, seed=5)
+    o['clean'] = play(r, seed=5); o['full'] = play(d, seed=5); o['cut'] = o['full'][:n0] * np.r_[np.ones(n0 - 660), np.linspace(1, 0, 660) ** 2]          # cut: stops where the recording stops
     for i, z in enumerate((r, d)):
         for p in range(10, 101, 5):
             for w in (0, 1):

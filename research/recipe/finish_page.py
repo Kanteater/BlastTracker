@@ -2,7 +2,7 @@
 from shell import *
 N = dict(demon='demon.it kick', jmind='jmind.it kick', sm='Real kick (SM Drums)'); P = {n: dict(np.load(OUT + f'finish_{n}.npz')) for n in N}; X = {n: np.load(OUT + n + ('_rec' if os.path.exists(OUT + n + '_rec.npy') else '') + '.npy') for n in N}; gap = .7; dB = lambda p: .21 * (p - 100); C = lambda n, k, d=0.: clip(f'{n}:{k}', P[n][k], d); L = (20, 40, 60, 80, 90, 100)
 for n in ('demon', 'jmind'):
-    x = clip(n + ':x', X[n]); row('same', N[n], B('Recording', x), B('Clean recipe', C(n, 'clean')), B('With clipping and crunch', C(n, 'full'))); row('same', '', B('Recording, then with clipping and crunch, twice', [x, C(n, 'full')] * 2, gap))
+    x = clip(n + ':x', X[n]); row('same', N[n], B('Recording', x), B('Clean recipe', C(n, 'clean')), B('With clipping and crunch', C(n, 'full')), B('The same, stopped where the sample stops', C(n, 'cut')), *([B('As you heard it before the fix', clip(n + ':earlier', np.load(OUT + f'finish_{n}_earlier.npz')['full']))] if os.path.exists(OUT + f'finish_{n}_earlier.npz') else [])); row('same', '', B('Recording, then with clipping and crunch, twice', [x, C(n, 'full')] * 2, gap))
 for n in N:
     x = clip(n + ':x', X[n]); [C(n, f'{p}|{q}|{i}{w}', dB(p)) for p in L for q in (0, 1) for i in (0, 1) for w in (0, 1)]; V = [clip(f'{n}:x{p}', X[n], dB(p)) for p in L]
     row('run', N[n], B('Soft to hard', [f'{n}:{p}|0|~' for p in L], gap * .8), B('Recording, volume only', V, gap * .8)); row('by', N[n], *[B(f'{p}%', [f'{n}:{p}|{q}|~' for q in (0, 1)], gap) for p in L])
