@@ -152,7 +152,7 @@ Measured at the same loudness, hits 6-12 only. The deep lows (40-65 Hz) are righ
 - Page: `research/listen/Groove Bias kick, which hit to learn from.html` (from 9, 10, 12; `groove@10` in `kit_guess_page.py`, `ONLY=` picks the hits). Engine unchanged. **User's verdict:** asked which guess has the right amount of thump: "From hit 10" (told 83%). So for Groove Bias the copy to go on with is `any_groove_L10_one_placedhalf.pkl`; still 11-12 dB short of body on the two hardest hits (60-100 ms), which a body knob could cover later.
 
 ## Third test: Rock (close mic) from one hit, nothing adjusted (23 Dec 2026)
-Page: `research/listen/Rock kick from one hit.html`. **User's verdict: pending.**
+Page: `research/listen/Rock kick from one hit.html`. **User's verdict:** "hit 19 sounds the closest to the original, and it's a pretty close match" (the standard engine, told 80%, nothing adjusted; preferred over hit 21 with and without the tom fix).
 22 hits with their natural loudness, 20.6 dB from softest to hardest, so every hit is placed by how loud it really is (percent = 100 * (1 - dB below the hardest / 21)); no more assumed even steps. Set `rock24`, `stray.py` left nothing out. Learned from hit 19, told 80% (4.1 dB below the hardest): `OUT=placedhalf bash place.sh rock muffled 19:0:4.1`. Standard engine (whoosh fix on, tom fix off).
 
 | copy | average miss over the other hits, dB |
