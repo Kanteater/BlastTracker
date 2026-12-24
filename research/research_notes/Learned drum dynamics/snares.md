@@ -146,6 +146,13 @@ Page: `listen/Snares, hands-off.html` (`drop_page.py`), hands-off against the be
 
 **Verdict:** "honestly, these sound great and on average better than the previous benchmark". The numbers say about even: 2.16 dB against 2.11 for single hits against single real hits (one real hit against another: 1.28). Hands-off is closer on Naked Drums at every strength, on soft hits in general and on SM Drums' click; the benchmark on loud hits, most of all the echo-free ring. So this measure doesn't hear all that the user hears. Saved, locked: `research/out/recipe/hands-off-snares-2026-12-24/`.
 
+## First new sample: Znare from jmind.it (hands-off)
+Page: `Znare from jmind.html`. Two versions, fitted separately: C-5, and A-4 (how the song plays it, 169 times). 80 s each. Clean recipe against the sample at 80 %: mostly within 1 dB per octave and moment, 3 at worst. **Verdict:** "this is a good result", but "the wire rattle is really overdone and decay longer and more linearly than the sample"; fine as a first fit if the decay can be dialed.
+
+General things it brought to `drop.py`: samples straight from an .it file at any note (`itsample.py`); a sample cut off while it still sounds is fitted only up to there; flat tops and the sampler's rate become pedals after the fit; the main note is looked for from 75 Hz up instead of 110 (the six kits keep theirs).
+
+Measured after the verdict: the sample's hiss holds until about 160 ms, drops 6 dB within 30 ms and stops dead at 287 ms (C-5); the recipe goes down in a straight line and rings some 300 ms on. No rattle pulse was found (depth 0), so all of it is hiss. 20 % of the energy over 1.3 kHz lies above half the sampler's own rate: sampler grit, which the engine counts as wires. **Idea:** fit tracker samples without the sampler's steps and let the crunch put them back.
+
 ## Next
-1. Some new samples through `drop.py`; does the crack fade or stay on soft hits (no answer yet)?
+1. More new samples through `drop.py`; does the crack fade or stay on soft hits (no answer yet)?
 2. Then FL Studio snares, a tracker snare, and the explosion told that it is a snare: "we'll try fl studio and others after it's confirmed working on these".

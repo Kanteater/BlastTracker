@@ -9,7 +9,7 @@ def stop(s):
 def alive(t, s): return 1 / (1 + (np.maximum(t, 0) / stop(s)) ** 8)
 def read(r, x=None, at=80.):
     """r: a recipe. x: its recording, for the rattle. at: how hard the recorded hit was, %. Gives: on = when they start (s), f0 = the drum's note, half = the rattle's pitch, depth and phase of the rattle"""
-    f = np.exp(num(r['lf'])); a = np.hypot(*num(r['c']).T) * reach(f, math.exp(float(r['ltau']))) / np.sqrt(np.exp(num(r['ld']))); k = (f > 110) & (f < 450); f0 = float(f[k][np.argmax(a[k])]) if k.any() else 190.
+    f = np.exp(num(r['lf'])); a = np.hypot(*num(r['c']).T) * reach(f, math.exp(float(r['ltau']))) / np.sqrt(np.exp(num(r['ld']))); k = (f > 75) & (f < 450); f0 = float(f[k][np.argmax(a[k])]) if k.any() else 190.
     t = np.arange(.001, .06, .00025); P = 10 * np.log10((10 ** ((num(r['E']) @ interp(t, knots(r['n'])).T) / 10) * swell(t))[FC > 2400].sum(0) + 1e-14); i = np.flatnonzero((t > .003) & (t < .016)); j = i[np.argmin(P[i])]; late = P[j:].max(); on = .009
     if late > P[j] + 2: on = float(t[j:][np.argmax(P[j:] > (P[j] + late) / 2)])          # a dip and a second rise: halfway up it
     w = dict(on=on, f0=f0, half=f0 / 2, depth=0., phase=0.)
