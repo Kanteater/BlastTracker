@@ -45,3 +45,4 @@ What it says:
 3. The real drum isn't a straight line: hits 5-7 are nearly alike, and the softest is suddenly very dull (slap -46, guess -28).
 4. Learning from a middle hit beats learning from the hardest.
 5. Hard hits: the real 200-400 Hz knock grows more than guessed (7 dB short at hit 8, when learned from hit 6).
+6. **Soft hits really do boom longer, the guesses don't.** Lows at 100-250 ms against the first 60 ms, hits 1-8: real -18 -27 -30 -30 -29 -33 -32 -34 dB, guess -38 -37 -37 -36 -35 -36 -36 -36. The matching only looks at the first 110 ms, so nothing corrects this. Seen in all five measured kicks too (the ring's share shrinks on hard hits). One kit so far: check it on the next ones before changing anything.
