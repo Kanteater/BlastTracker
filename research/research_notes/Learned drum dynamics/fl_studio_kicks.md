@@ -113,3 +113,23 @@ Page: `research/listen/HQ Rock kick, find the whoosh.html` (whoosh removed, whoo
 The first 110 ms and the guesses for other velocities are as good as before (within 0.1 dB). 220-320 Hz is not better (HQ Rock 100%: 6 -> 8 dB too loud at 220-350 ms).
 
 Pages: `HQ Rock kick, whoosh fixed.html`, `JMIND kick, whoosh fixed.html`, `Unruly kick, whoosh fixed.html`. User's verdict: make it standard.
+
+## Second test: Groove Bias from one hit, nothing adjusted (23 Dec 2026)
+Page: `research/listen/Groove Bias kick from one hit.html`. **User's verdict: pending.**
+12 velocities, one take each, every hit levelled to full scale; set `groove24`. Learned from hit 9, told 75% (the same place as HQ Rock), `OUT=placedhalf bash place.sh groove muffled 9:0:5.25`. Standard engine: whoosh fix on, tom fix off. No trouble, 2.2% of the thump unexplained. Even velocity steps are an assumption again.
+
+Off from the real hits, dB, tone only:
+
+| hit | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | average of the others |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| guess (half, standard) | 10.9 | 10.5 | 9.9 | 7.4 | 7.4 | 7.7 | 6.2 | 5.1 | 1.2 | 2.1 | 7.2 | 4.5 | 7.2 |
+| guess, full change of tone | 8.4 | 7.7 | 7.3 | 5.9 | 6.2 | 6.6 | 5.4 | 4.6 | 1.2 | 2.3 | 6.2 | 4.4 | 5.9 |
+| the hit itself, only turned | 13.1 | 12.5 | 12.0 | 9.3 | 9.0 | 8.9 | 6.9 | 5.3 | 0 | 2.1 | 8.3 | 5.4 | 8.4 |
+
+- **The real drum changes far more from soft to hard than the guess.** Slap against the lows, hit 1 to 9: real -49 to -16 (33 dB), guess -25 to -15 (10), full setting -34 to -15 (19). The real hits 1-6 look most like the guess at 5%, the softest one tried.
+- HQ Rock is the same story: the softest hit suddenly very dull, and the user heard "little variation" from soft to loud. Unruly and SM Drums were best at half. Difference between the two groups: the FL kits are levelled, so nobody knows how soft their soft hits were. Either these drums change more, or their range of force is wider than the 21 dB the percent scale stands for.
+- The tom fix changes nothing here (7.2 -> 7.1), so it is not on the page.
+- The softest hit's lows ring longer than guessed (100-250 ms: real -20, guess -31 dB); from hit 4 on they agree. So "soft hits boom longer" holds for the softest hits only.
+- Hit 11 is another round robin (64-92% alike with its neighbours) and stands out: 7.2.
+
+All pages are dark since today (`kit_page.html`, `fl_page.py`), at the user's request.

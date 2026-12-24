@@ -103,4 +103,4 @@ Average miss over 40-500 Hz and all velocities, dB: Unruly 3.8 -> 2.9, SM Drums 
 
 **HQ Rock's quiet hits are a special case.** From hard to about 12 dB softer, 200-400 Hz falls 0-13 dB against the thump in the other six sets (anechoic, damped, Big Rusty, Big Rusty open, SM, Unruly), which is what the muffled setting has. HQ Rock's softest hit falls 22-28 dB. Its loudness was evened out, so it was probably played much softer than 12%-steps suggest. Don't bend the setting to fit it.
 
-Pages: `Unruly kick, tom ring fixed.html`, `HQ Rock kick, tom ring fixed.html`. User's verdict: pending.
+Pages: `Unruly kick, tom ring fixed.html`, `HQ Rock kick, tom ring fixed.html`. **User's verdict:** "unruly is better, but hq rock is definitely a bit worse than before. the soft to loud hits now have little variation in them. but let's leave it for now." So `STEADY=1` stays OFF by default; HQ Rock is parked.
