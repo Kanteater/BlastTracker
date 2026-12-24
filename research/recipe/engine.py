@@ -45,9 +45,9 @@ def tones(r, n, dG=None, tau=None, B=1., each=False):
 def push(r, n, tau=None):
     """the strike itself, as far as it can be heard. Another length keeps the same blow, only spread over more or less time; otherwise a soft beater would turn into an inaudible rumble"""
     C = Clock(n); own = torch.exp(r['ltau']); t0 = own if tau is None else tau; x = C.t / t0; e = torch.exp(-x) * C.on * math.e * (own / t0); return r['push'][0] * x * e + r['push'][1] * (1 - x) * e
-def noise(r, n, rng, dE=None):
-    """fresh noise with the recipe's loudness curves; every band gets its own, or neighbours would add up too loud"""
-    C = Clock(n); E = num(r['E']); E = E if dE is None else E + dE; env = 10 ** (np.einsum('bk,kn->bn', E, C.In) / 20) * C.onn; y = np.zeros(n)
+def noise(r, n, rng, dE=None, gate=None):
+    """fresh noise with the recipe's loudness curves; every band gets its own, or neighbours would add up too loud. gate: extra volume curve per band (band x sample)"""
+    C = Clock(n); E = num(r['E']); E = E if dE is None else E + dE; env = 10 ** (np.einsum('bk,kn->bn', E, C.In) / 20) * C.onn * (1. if gate is None else gate); y = np.zeros(n)
     for b in range(len(FC)):
         z = rng.standard_normal(n)
         if env[b].max() > 1e-6: y += np.fft.irfft(np.fft.rfft(z) * C.W[b], n) * env[b]

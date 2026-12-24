@@ -9,7 +9,7 @@ velocity like a real drum. Harder hits don't just get louder, they change tone, 
 |---|---|
 | **In the plugin** | You can use it in REAPER today |
 | **Works in the lab** | It runs in the test engine and you've heard it on a listening page. Not in the plugin yet |
-| **Built, not heard** | It runs in the test engine and passed a quick measurement, but it hasn't been on a page yet |
+| **Built, not heard** | It runs in the test engine and passed a quick measurement, but you haven't judged it by ear yet |
 | **Agreed** | We decided on it, but nothing is built |
 | **Idea** | Came up along the way, not decided |
 
@@ -25,7 +25,7 @@ only what the recipe is matched to. It isn't played back.
 | Feature | What it does | Status |
 |---|---|---|
 | Drop in one sample | One hit is enough. The computer builds a recipe that matches it, in about half a minute to two and a half minutes for a kick | Works in the lab |
-| "What kind of drum is this?" | You pick the behavior it borrows: muffled kick, open kick or snare so far | Works in the lab |
+| "What kind of drum is this?" | You pick the behavior it borrows: muffled kick, open kick, and two kinds of snare so far (the crack fades on soft hits, or it stays) | Works in the lab (snares: Built, not heard) |
 | "How hard was this hit?" | Where your sample sits in the velocity range, usually about 80%. The engine works out softer *and* harder hits from there | Works in the lab |
 | Reads old samples | Spots flat, clipped tops by itself. The old sample rate is read too, if the raw tracker sample is there | Works in the lab |
 | More drum types | More kinds of snare first, then toms, hats and cymbals | Agreed for snares, Idea for the rest |
@@ -55,7 +55,7 @@ only what the recipe is matched to. It isn't played back.
 | **Several strikes** | Quick strikes in a row: flams, claps, drags | Works in the lab |
 | **Tone level** | Turns the tones up or down on their own | Built, not heard |
 | **Swap parts** | The tones of one sound with the noise of another, like a kick with explosion noise | Works in the lab |
-| **Snare wires** | Their own part of the engine: the ringing drum shakes them, and they rattle longer on hard hits. Knobs for how loud and how tight | Agreed |
+| **Snare wires** | Their own part of the engine: they start about 10 ms after the stick and, on hard hits, can rattle at half the drum's pitch. Knobs for how loud, how loose and how much rattle; with the wires off, the drum rings longer | Built, not heard |
 | **EQ** | A simple tone control at the end of the chain | Agreed |
 | **Take the old clipping out** | For samples that were already clipped, like demon and jmind. Some of that buzz is stuck in the recipe now | Idea |
 | **Gritty 8-bit tail** | Brings back the fizz that hangs on after the sound, as on a real old sampler | Idea |
@@ -71,7 +71,7 @@ only what the recipe is matched to. It isn't played back.
   loudness, or the other way around. *Agreed*
 - **Your sound stays clean underneath.** Clipping and crunch come after the recipe, so you can always turn them off.
   *Works in the lab*
-- **Every overtone varies on its own**, while the main note stays steady, as on real snares. *Agreed*
+- **Every overtone varies on its own**, while the main note stays steady, as on real snares. *Built, not heard*
 - **The same performance every time you hit play.** Each hit's variation comes from its place in the song: lane, pattern,
   row and which time around it is. Editing one hit doesn't change the others. *Agreed*
 

@@ -3,6 +3,7 @@ hit(r, kind, d, seed): d = dB of strike force above (+) or below (-) the hit the
 import os, numpy as np
 from engine import *
 from bands import FM, MM
+import wires as W
 OUT = os.path.dirname(os.path.abspath(__file__)) + '/../out/recipe/'; _B = dict(np.load(OUT + 'behaviour.npz')) if os.path.exists(OUT + 'behaviour.npz') else {}
 def field(tab, f, t, stretch=1.):
     """a setting's table (band x moment) at any pitch and time. stretch: a sound that lives longer than a drum lives through the same story more slowly (the first 10 ms stay the strike)"""
@@ -20,18 +21,30 @@ def handles(r, tune=0., size=0., ring=1., bend=1., strike=1., noise=0., tone=0.,
 def dress(r, name, **k):
     """a cleanly fitted recipe with the finish that was read from its sample's file (single.py) put on afterwards; k: handles, such as drive and crunch"""
     return handles(dict(r, **{q: T(float(v)) for q, v in np.load(OUT + name + '_fin.npz').items() if q in FIN}), sec=(r['n'] - LEAD + .5) / SR, **k)
-def hit(r, kind=None, d=0., seed=0, vary=1., amount=1., stretch=None, square=0, parts=False, waves=(0.,), follow=1.):
-    """square: this many of the strongest tones become (rounded) square waves. follow: 1 = the pitch drop shrinks on softer hits (drums), 0 = always the same drop (drum machines). waves: more than one strike, s after each other (a flam, a clap)"""
+def hit(r, kind=None, d=0., seed=0, vary=1., amount=1., stretch=None, square=0, parts=False, waves=(0.,), follow=1., w=None, wires=0., loose=1., rattle=1., free=None):
+    """w: the snare wires found by wires.read(); wires: their level, dB (None = off); loose: how long they rattle on; rattle: how deep they pulse. free: dB by which every overtone goes its own way from hit to hit, the main note stays (2 for snares, 0 for the rest). square: this many of the strongest tones become (rounded) square waves. follow: 1 = the pitch drop shrinks on softer hits (drums), 0 = always the same drop (drum machines). waves: more than one strike, s after each other (a flam, a clap)"""
     rng = np.random.default_rng(seed); n = r['n']; kt = knots(n); f = np.exp(num(r['lf'])); st = life(r) if stretch is None and kind else (stretch or 1.); y = np.zeros(n); z = np.zeros(n)
-    for w, t0 in enumerate(waves):
+    for t0 in waves:
         tab = np.zeros((len(FM), len(MM)))
-        if kind: tab = amount * d * _B[kind + '|slope'] + (vary * (rng.standard_normal(len(_B[kind + '|vary'])) @ _B[kind + '|vary']).reshape(tab.shape) if vary else 0)
-        dG = d + field(tab, f, kt, st) if len(f) else np.zeros((0, len(kt))); dE = d + field(tab, FC, kt, st); tau = torch.exp(r['ltau']) * 10 ** (-d / 120) * (math.exp(.05 * vary * rng.standard_normal()) if kind else 1)          # contact time ~ force^(-1/6), Hertz
+        if kind: pat = (rng.standard_normal(len(_B[kind + '|vary'])) @ _B[kind + '|vary']).reshape(tab.shape) if vary else 0; tab = amount * d * _B[kind + '|slope'] + vary * pat
+        still = tab.copy()
+        if w and vary and kind: still -= (1 - np.interp(np.log2(FM / w['f0']), [-1, -.5, .5, 1], [1, .3, .3, 1]))[:, None] * vary * pat          # a snare's main note is the steadiest thing about it
+        own = tab.copy(); own[:, 0] = own[:, 1]          # the wires' own story starts when they do, not at the strike
+        fr = (2.5 if kind and 'snare' in kind else 0.) if free is None else free; go = np.zeros(len(f))
+        if fr and vary and len(f): o = np.argsort(f); c = np.r_[0, np.cumsum(np.diff(np.log(f[o])) > .06)]; f0 = w['f0'] if w else f[np.argmax(np.hypot(*num(r['c']).T))]; go[o] = (fr * vary * rng.standard_normal(c[-1] + 1))[c]; go *= W.smooth(np.abs(np.log2(f / f0)) / .4 - .25)          # tones close together are one ringing spot of the head: they move as one
+        dG = d + go[:, None] + field(still, f, kt, st) if len(f) else np.zeros((0, len(kt))); dE = d + field(tab, FC, kt, st); tau = torch.exp(r['ltau']) * 10 ** (-d / 120) * (math.exp(.05 * vary * rng.standard_normal()) if kind else 1)          # contact time ~ force^(-1/6), Hertz
+        if w and wires != 0 and len(f):          # tones up in the wires' range are wires too, once they have started
+            k0 = W.smooth((kt - w['on']) / .006 + .5); dG = dG + (-35. if wires is None else wires) * W.own(f)[:, None] * k0
+            if wires is None: q = num(r['G']) - 8.686 * np.exp(num(r['ld']))[:, None] * kt[None]; q0 = np.array([np.interp(w['on'], kt, v) for v in q])[:, None]; dG = dG + .7 * np.clip(q0 - q, 0, 80) * k0 * np.exp(-(np.log2(f / w['f0']) / .3) ** 4)[:, None]          # without wires to shake, the main note rings much longer (measured)
         with torch.no_grad():
             Y = num(tones(r, n, T(dG), tau, 10 ** (.04 * d * follow), each=True)) if len(f) else np.zeros((1, n))          # the bend follows the force with the power .8 (measured on kicks)
             if square:
                 for k in np.argsort(-(Y ** 2).sum(1))[:square]: a = np.sqrt(np.maximum(np.convolve(Y[k] ** 2, np.ones(441) / 441, 'same') * 2, 1e-12)); Y[k] = a * np.tanh(5 * Y[k] / a) * .8
             a = Y.sum(0) + 10 ** (d / 20) * num(push(r, n, tau))
-        b = noise(r, n, rng, dE); s = int(t0 * SR); y[s:] += a[:n - s]; z[s:] += b[:n - s]
+        if w is None: b = noise(r, n, rng, dE)
+        else:
+            g0, g1 = W.gates(r, w, n, rng, d, vary, loose, rattle); b = noise(r, n, rng, dE, g0)
+            if wires is not None: b = b + noise(r, n, rng, d + field(own, FC, kt, st) + W.fade(r, w, loose * math.exp(.04 * vary * rng.standard_normal())) + wires, g1)
+        s = int(t0 * SR); y[s:] += a[:n - s]; z[s:] += b[:n - s]
     return finished(r, y, z, d, parts)
 def level(x): return 10 * np.log10((x[LEAD:LEAD + int(.08 * SR)] ** 2).mean() + 1e-14)
