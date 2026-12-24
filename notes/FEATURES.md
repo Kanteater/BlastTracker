@@ -55,6 +55,7 @@ only what the recipe is matched to. It isn't played back.
 | **Several strikes** | Quick strikes in a row: flams, claps, drags | Works in the lab |
 | **Tone level** | Turns the tones up or down on their own | Built, not heard |
 | **Swap parts** | The tones of one sound with the noise of another, like a kick with explosion noise | Works in the lab |
+| **Snare wires** | Their own part of the engine: the ringing drum shakes them, and they rattle longer on hard hits. Knobs for how loud and how tight | Agreed |
 | **EQ** | A simple tone control at the end of the chain | Agreed |
 | **Take the old clipping out** | For samples that were already clipped, like demon and jmind. Some of that buzz is stuck in the recipe now | Idea |
 | **Gritty 8-bit tail** | Brings back the fizz that hangs on after the sound, as on a real old sampler | Idea |
@@ -70,6 +71,9 @@ only what the recipe is matched to. It isn't played back.
   loudness, or the other way around. *Agreed*
 - **Your sound stays clean underneath.** Clipping and crunch come after the recipe, so you can always turn them off.
   *Works in the lab*
+- **Every overtone varies on its own**, while the main note stays steady, as on real snares. *Agreed*
+- **The same performance every time you hit play.** Each hit's variation comes from its place in the song: lane, pattern,
+  row and which time around it is. Editing one hit doesn't change the others. *Agreed*
 
 ---
 
@@ -94,6 +98,8 @@ only what the recipe is matched to. It isn't played back.
 | **Engine lanes** | Each lane plays either a plain sample, as now, or a recipe with all its knobs | Agreed |
 | **More than 8 lanes** | Patterns already have room for 16, but there's no button to add lanes | Idea |
 | **What a step's volume does** | How hard the drum is hit by default, so tone and loudness move together. Options for plain volume | Agreed |
+| **Take number** | A new performance of the same part, like recording another take | Idea |
+| **Fresh every time** | A switch for jamming: new variation on every play | Idea |
 | **Automation** | Move any engine knob from REAPER | Idea |
 | **Knob changes per step** | A different pitch drop or clipping on one hit, through a tracker effect | Idea |
 | **Multi-out** | Each lane to its own REAPER track | Agreed |
