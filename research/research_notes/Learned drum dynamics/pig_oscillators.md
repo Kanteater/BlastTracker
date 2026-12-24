@@ -27,3 +27,12 @@
 - Doesn't prove: that it works as an INSTRUMENT. PIG was following the recording live. A drum engine needs its oscillators' curves (pitch and level over time) and the noise curves stored once as a recipe, then played back changed: velocity, pitch, bend, length, variation. That is the next proof.
 - For an explosion, noise alone measures nearly as well: this is the easiest case for noise and the hardest for oscillators. A sound with pitch (tom, bell, 808, metal hit) should show the oscillators' worth.
 - Known approach in open literature (sines + noise + transients).
+
+## PIG's method stays out of BlastTracker (user's decision, 23 Dec 2026)
+The user wants the robust engine "without using the actual pig system", because of an active patent. Not legal advice; claims of the Eventide patent have NOT been read by us.
+
+- **Eventide US 12,689,866** (filed Dec 2023, granted July 2026, notes in `GuitarPIG/notes/PolyPitch_Filterbank_Brief.md`): its published summary describes narrow bands -> each band's momentary level and frequency -> a bank of sine oscillators. `pigrun.py` / `pig_page.py` are a one-off experiment, never part of the engine.
+- **Free by age:** a bank of oscillators (additive synthesis); filter bank -> level and phase per band (phase vocoder, Flanagan and Golden 1966); sines plus filtered noise (Stanford US 5,029,509, filed 1989, expired by date).
+- **The live one to steer around for drums is Roland US 11,127,387** (`products_and_patents.md`): sine envelopes AND a stored leftover, for TWO OR MORE strike conditions, picked by the hit. So: one recipe per sound, no tables per velocity, noise made from curves (never a stored leftover), velocity handled by computed rules.
+- We don't need what PIG solves (following a live signal with low delay): a drum sound is analysed once, in advance, by FFT peaks or our own damped-tone fitting.
+- A patent attorney before any sale.
