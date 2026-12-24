@@ -525,11 +525,16 @@ public:
     int lane = 0;
     int64_t age = 0;
 
-    void fadeOut (double seconds) { fadeStep = std::max (fadeStep, (float) (1.0 / std::max (1.0, seconds * fs))); }
+    void fadeOut (double seconds)
+    {
+        if (delay > 0) { active = false; return; }          // hasn't struck yet
+        fadeStep = std::max (fadeStep, (float) (1.0 / std::max (1.0, seconds * fs)));
+    }
 
     // strength: 0-100 %. note: semitones away from the drum's own pitch. wait: samples before the strike.
+    // extraDb: plain volume on top.
     void start (const Recipe& r, const Knobs& k, double strength, double note, uint64_t seed, const NoiseBank& noiseBank,
-                int laneIndex = 0, int wait = 0, int partsToPlay = kAll)
+                int laneIndex = 0, int wait = 0, int partsToPlay = kAll, double extraDb = 0)
     {
         bank = &noiseBank; fs = bank->fs; lane = laneIndex; age = 0; delay = wait; parts = partsToPlay;
         fade = 1; fadeStep = 0; pos = 0; have = used = 0; knot = 0;
@@ -772,7 +777,7 @@ public:
         const double drive = clipped ? k.clip - 6.0 : -6.0, top = r.top > 0 ? r.top : .5, coarse = std::pow (4.0, (k.crunch - 50.0) / 50.0);
         finish.start (clipped || crunched, clipped ? drive : 0.0, clipped ? top : 8.0 * top, crunched ? (r.rate > 0 ? r.rate : 11025.0) / coarse * rate : 0.0,
                       (r.bits > 0 ? r.bits : 8.0) - std::log2 (coarse) + (clipped ? 0.0 : 3.0), d, fs);
-        out = (float) std::pow (10.0, (r.refLoud + k.range * (p / 100.0 - 1.0) - loudness (r, clipped ? drive : -6.0, p)) / 20.0);
+        out = (float) std::pow (10.0, (r.refLoud + k.range * (p / 100.0 - 1.0) - loudness (r, clipped ? drive : -6.0, p) + extraDb) / 20.0);
 
         // --- where each part ends: under -100 dB for good ------------------------------------
         endAt = 0;
@@ -1069,7 +1074,8 @@ public:
     void releaseLane (int lane, double seconds) { for (auto& v : voices) if (v.active && v.lane == lane) v.fadeOut (seconds); }
 
     // overlap: earlier hits ring on under the new one. Otherwise it cuts them off, as on a tracker channel.
-    void trigger (int lane, const Recipe& r, const Knobs& k, double strength, double note, uint64_t seed, int strikes, double spread, bool overlap)
+    // flat: strength only sets the volume; the drum is always hit as hard as the hit it was made from.
+    void trigger (int lane, const Recipe& r, const Knobs& k, double strength, double note, uint64_t seed, int strikes, double spread, bool overlap, bool flat)
     {
         if (bank == nullptr) return;
         if (! overlap) releaseLane (lane, .003);
@@ -1078,7 +1084,8 @@ public:
             Voice* free = nullptr;
             for (auto& v : voices) if (! v.active) { free = &v; break; }
             if (free == nullptr) { free = &voices[0]; for (auto& v : voices) if (v.age > free->age) free = &v; }
-            free->start (r, k, strength, note, Rng::mix (seed + (uint64_t) i * 0x632be59bd9b4e019ull), *bank, lane, (int) std::lround (i * spread * fs));
+            free->start (r, k, flat ? r.at : strength, note, Rng::mix (seed + (uint64_t) i * 0x632be59bd9b4e019ull), *bank, lane,
+                         (int) std::lround (i * spread * fs), Voice::kAll, flat ? k.range * (strength - r.at) / 100.0 : 0.0);
         }
     }
 

@@ -86,6 +86,22 @@ BlastTracker II (libopenmpt). All planned features, with where each one stands:
 - MIDI in triggers lanes (GM drum notes by default: 36 kick, 38 snare,
   39 clap, 42 closed hat, 46 open hat, 45 low tom, 50 high tom, 49 crash).
 
+## Drum engine
+
+- `Source/DrumEngine.h`: plain C++, no JUCE. `Recipe` (a drum's numbers), `Knobs`, `Voice` (one hit), `Player` (32 voices).
+  Everything about a hit is worked out when it is struck, so it keeps those settings. It renders in its own small chunks,
+  so the host's block size changes nothing. No memory is requested while playing.
+- `Source/DrumFile.h`: reads and writes `.blastdrum` (JSON, no audio). Folder: `~/dev/BlastTracker Drums` if it exists,
+  else Music/BlastTracker Drums. `research/recipe/export.py <folder> [names]` writes them from the lab.
+- `Source/DrumKnobs.h`: the one list of knobs. Parameters are `lane{n}_x_{id}`; never rename or renumber those.
+- `Source/DrumPanel.h`: the panel at the bottom.
+- A lane with a drum plays the drum, else its sample. Loading a drum sets the lane's knobs to the drum's own; opening a
+  project doesn't. The drum's text is saved in the project.
+- What varies from hit to hit comes from the hit's place: time around, order position, pattern, tick and lane. MIDI notes
+  use the song position to 1/48 beat. Hits made while stopped just count up.
+- Tests: `Tests/run_engine_test.sh` (behaviour), `Tests/run_level_test.sh` (after a Release build: load, levels, old
+  projects), `Tests/build_drum_test.sh` with `research/recipe/live_check.py` and `live_check2.py` (against the lab).
+
 ## Bus layout plan
 
 - Now: no audio input, one stereo main output, MIDI in. MIDI out is already

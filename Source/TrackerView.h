@@ -25,6 +25,7 @@ public:
     std::function<void()> onSettingsChanged;   // octave changed from the keyboard
 
     int getCursorRow() const { return cursorRow; }
+    int getCursorLane() const { return cursorLane; }
     void cursorToTop()       { cursorRow = 0; lastPlayRow = -2; repaint(); }
 
     //==========================================================================

@@ -5,6 +5,7 @@
 #include "StepView.h"
 #include "TrackerView.h"
 #include "OrderList.h"
+#include "DrumPanel.h"
 
 // Left-hand strip for one lane: colour, sample name (click to load), volume, pan, velocity.
 class LaneStrip : public juce::Component, public juce::FileDragAndDropTarget
@@ -15,6 +16,8 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
     void refresh();
+    std::function<void (int)> onSelect;
+    void mouseDown (const juce::MouseEvent&) override { if (onSelect) onSelect (lane); }
 
     bool isInterestedInFileDrag (const juce::StringArray& files) override;
     void filesDropped (const juce::StringArray& files, int, int) override;
@@ -77,6 +80,9 @@ private:
     TrackerView trackerView;
     OrderList orderList;
     juce::OwnedArray<LaneStrip> strips;
+    DrumPanel drumPanel;
+    juce::TextButton drumTab { "Drum knobs" };
+    int trackerLane = 0, panelShown = 0;
 
     juce::uint32 seenVersion = 0;
 
@@ -85,6 +91,9 @@ private:
     void updatePageLabel();
     void setViewMode (int mode);
     void refreshEntrySettings();
+    void selectLane (int lane);
+    void fitPanel (int heightBefore);
+    int panelHeight() const { return proc.panelOpen ? drumPanel.wantedHeight() : 0; }
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PIGTrackerAudioProcessorEditor)
 };

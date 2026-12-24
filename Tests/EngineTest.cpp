@@ -3,6 +3,13 @@
 // Build: see Tests/run_engine_test.sh
 #include <JuceHeader.h>
 #include "../Source/PluginProcessor.h"
+#include "../Source/PluginEditor.h"
+
+// Counts memory requests, to prove that playing makes none (they can make audio stutter).
+static std::atomic<int> allocations { 0 };
+void* operator new (std::size_t n) { ++allocations; if (void* p = std::malloc (n)) return p; throw std::bad_alloc(); }
+void operator delete (void* p) noexcept { std::free (p); }
+void operator delete (void* p, std::size_t) noexcept { std::free (p); }
 
 struct FakeHost : juce::AudioPlayHead
 {
@@ -63,6 +70,192 @@ static void clearAll (PIGTrackerAudioProcessor& p)
     for (int r = 0; r < pt::kMaxRows; ++r) for (int l = 0; l < pt::kMaxLanes; ++l) p.editCell (r, l, [] (pt::Cell& c) { c.clear(); });
 }
 
+// What the plugin plays from the given beat, whatever the host's block sizes. It is one long stretch of samples.
+static std::vector<float> play (PIGTrackerAudioProcessor& p, FakeHost& host, int total, std::vector<int> blocks, double fromBeat = 0, double sr = 48000)
+{
+    p.params.getParameter ("sync")->setValueNotifyingHost (1.0f);
+    juce::AudioBuffer<float> buf (2, 4096); juce::MidiBuffer midi;
+    p.prepareToPlay (sr, 4096);
+    host.playing = false; buf.setSize (2, 64); p.processBlock (buf, midi);
+    host.playing = true;
+    std::vector<float> out;
+    for (int done = 0, i = 0; done < total;)
+    {
+        const int n = juce::jmin (blocks[(size_t) (i++ % (int) blocks.size())], total - done);
+        buf.setSize (2, n, false, false, true);
+        host.ppq = fromBeat + done * host.bpm / 60.0 / sr;
+        p.processBlock (buf, midi);
+        for (int k = 0; k < n; ++k) out.push_back (buf.getSample (0, k));
+        done += n;
+    }
+    return out;
+}
+
+static juce::File wav() { return juce::File (juce::SystemStats::getEnvironmentVariable ("TMPDIR", "/tmp")).getChildFile ("pig_impulse.wav"); }
+
+static float peakOf (const std::vector<float>& a, int from, int to)
+{
+    float m = 0; for (int i = from; i < juce::jmin (to, (int) a.size()); ++i) m = juce::jmax (m, std::abs (a[(size_t) i])); return m;
+}
+
+// How far apart two stretches are, in dB below the first one's level. -200: the same.
+static double apart (const std::vector<float>& a, const std::vector<float>& b, int fromA, int fromB, int num)
+{
+    double e = 0, s = 1.0e-30;
+    for (int i = 0; i < num; ++i) { const double x = a[(size_t) (fromA + i)], y = b[(size_t) (fromB + i)]; e += (x - y) * (x - y); s += x * x; }
+    return 10.0 * std::log10 (e / s + 1.0e-20);
+}
+
+static void drumTests()
+{
+    const auto files = PIGTrackerAudioProcessor::drumFiles (pt::drumfile::folder());
+    std::cout << "--- drums: " << files.size() << " files in " << pt::drumfile::folder().getFullPathName() << std::endl;
+    if (files.isEmpty()) { std::cout << "      no drums there, skipped" << std::endl; return; }
+    auto find = [&] (const juce::String& n) { for (auto& f : files) if (f.getFileNameWithoutExtension().containsIgnoreCase (n)) return f; return files[0]; };
+    const auto kick = find ("Kick, SM"), snare = find ("Snare, SM"), znare = find ("Znare");
+    const int beat = 24000, row = 6000;
+
+    auto pHeap = std::make_unique<PIGTrackerAudioProcessor>(); auto& p = *pHeap; FakeHost h; p.setPlayHead (&h);
+    p.setPlayConfigDetails (0, 2, 48000, 4096); p.prepareToPlay (48000, 4096);
+    auto fresh = [&] { clearAll (p); };
+    auto hit = [&] (int r, int l, int vol = 64, int note = 60, std::function<void (pt::Cell&)> fx = [] (pt::Cell&) {})
+    { p.editCell (r, l, [=] (pt::Cell& c) { c.note = (int16_t) note; c.instrument = (uint8_t) (l + 1); c.volume = (int8_t) vol; fx (c); }); };
+    auto set = [&] (int lane, int knob, float v)
+    { auto* q = p.params.getParameter (PIGTrackerAudioProcessor::knobParamId (lane, knob)); q->setValueNotifyingHost (q->convertTo0to1 (v)); };
+    auto get = [&] (int lane, int knob) { return p.params.getRawParameterValue (PIGTrackerAudioProcessor::knobParamId (lane, knob))->load(); };
+    namespace K = pt::knobs;
+
+    bool all = true; for (auto& f : files) all = p.loadLaneDrum (0, f) && p.lane (0).name.isNotEmpty() && all;
+    check (all, "every drum in the folder loads");
+    check (! p.loadLaneDrum (0, juce::File ("/dev/null")), "something that isn't a drum is refused");
+
+    // Timing: the first sound comes on the hit's own sample (kick and snare start within 1 ms).
+    p.loadLaneDrum (0, kick); p.loadLaneDrum (1, snare);
+    fresh(); hit (4, 0); hit (8, 1);
+    auto a = play (p, h, 3 * beat, { 512 });
+    auto first = [&] (int from) { for (int i = from; i < (int) a.size(); ++i) if (std::abs (a[(size_t) i]) > 1.0e-4f) return i; return -1; };
+    const int on = first (0);
+    check (on >= 4 * row && on <= 4 * row + 48, "a drum starts on its row (row at 24000, first sound at " + juce::String (on) + ")");
+
+    // The same on every play, at any block size.
+    fresh();
+    for (int r = 0; r < 64; ++r) { if (r % 2 == 0) hit (r, 0, 40 + r % 20); if (r % 4 == 2) hit (r, 1, 64 - r % 30); }
+    hit (15, 1, 50, 60, [] (pt::Cell& c) { c.setRetrig (2); });
+    a = play (p, h, 8 * beat, { 512 });
+    auto b = play (p, h, 8 * beat, { 512 });
+    check (a == b, "every play gives exactly the same sound");
+    b = play (p, h, 8 * beat, { 100, 333, 517, 64, 1024, 7 });
+    check (apart (a, b, 0, 0, (int) a.size()) < -120, "block sizes don't matter (" + juce::String (apart (a, b, 0, 0, (int) a.size()), 0) + " dB apart)");
+    b = play (p, h, 4 * beat, { 512 }, 4.0);          // start in the middle: once earlier hits have rung out, the same again
+    { fresh(); hit (0, 0); hit (32, 0); hit (40, 1);
+      a = play (p, h, 12 * beat, { 512 }); b = play (p, h, 4 * beat, { 333 }, 8.0);
+      check (apart (a, b, 8 * beat, 0, 4 * beat) < -100, "starting halfway plays the same hits (" + juce::String (apart (a, b, 8 * beat, 0, 4 * beat), 0) + " dB apart)"); }
+
+    // Hits differ from each other, but not when the variation is off (a kick's little bit of hiss still does).
+    fresh(); hit (0, 1); hit (16, 1); hit (32, 1);
+    a = play (p, h, 12 * beat, { 512 });
+    const double vary = apart (a, a, 0, 4 * beat, beat);
+    auto edited = [&] { hit (16, 1, 30); return play (p, h, 12 * beat, { 512 }); }();
+    check (vary > -30, "two equal hits sound a little different (" + juce::String (vary, 1) + " dB)");
+    check (apart (a, edited, 8 * beat, 8 * beat, beat) < -120, "changing one hit leaves the others alone");
+    hit (16, 1);
+    a = play (p, h, 20 * beat, { 512 });
+    check (apart (a, a, 0, 16 * beat, beat) > -30, "the second time around differs from the first");
+
+    // Volume is strength: a soft hit isn't just the loud one turned down. "Steps only change volume": it is.
+    set (1, K::Variation, 0); set (1, K::Noise, -30); set (1, K::Wires, -30);
+    auto shape = [&] { fresh(); hit (0, 1, 64); hit (16, 1, 20); auto v = play (p, h, 6 * beat, { 512 });
+                       double c = 0, e = 1e-30, f = 1e-30; for (int i = 0; i < beat; ++i) { double x = v[(size_t) i], y = v[(size_t) (4 * beat + i)]; c += x * y; e += x * x; f += y * y; }
+                       const double gain = c / e; double left = 0; for (int i = 0; i < beat; ++i) left += std::pow (v[(size_t) (4 * beat + i)] - gain * v[(size_t) i], 2);
+                       return std::pair (10 * std::log10 (left / f + 1e-20), 20 * std::log10 (std::abs (gain) + 1e-20)); };
+    const auto struck = shape(); set (1, K::Flat, 1); const auto flat = shape();
+    check (struck.first > -15 && flat.first < -60, "soft hits have their own tone (" + juce::String (struck.first, 0) + " dB from a quieter copy), with the switch only their volume changes ("
+                                                   + juce::String (flat.first, 0) + ")");
+    check (std::abs (flat.second + 21.0 * 44 / 64) < .3, "volume range is 21 dB (volume 20 comes out " + juce::String (flat.second, 1) + " dB down)");
+    p.resetLaneDrum (1);
+    check (get (1, K::Flat) < .5f && std::abs (get (1, K::Variation) - 100.0f) < .01f && std::abs (get (1, K::Noise)) < .01f, "\"As made\" puts the knobs back (variation "
+           + juce::String (get (1, K::Variation), 6) + ", noise " + juce::String (get (1, K::Noise), 6) + ")");
+    fresh(); hit (0, 1, 0); check (peakOf (play (p, h, beat, { 512 }), 0, beat) == 0, "volume 0 is silent");
+
+    // Znare's own settings come with it; loading another drum clears them.
+    p.loadLaneDrum (2, znare);
+    const bool own = std::abs (get (2, K::Release) - 240.0f) < 1.0f && get (2, K::Gate) < 1000.0f;
+    p.loadLaneDrum (2, snare);
+    check (own && get (2, K::Release) == 100.0f && get (2, K::Gate) >= 1000.0f, "a drum brings its settings, the next one starts clean");
+
+    // Cut, choke, sample lanes next to drum lanes.
+    p.loadLaneDrum (2, znare); set (2, K::Ring, 400);
+    fresh(); hit (0, 2); p.editCell (2, 2, [] (pt::Cell& c) { c.note = pt::kNoteCut; });
+    a = play (p, h, beat, { 512 });
+    check (peakOf (a, row, 2 * row) > 0.001f && peakOf (a, 2 * row + 300, beat) < 1.0e-5f, "note cut stops a drum");
+    { juce::AudioBuffer<float> dc (1, 48000); for (int i = 0; i < 48000; ++i) dc.setSample (0, i, 0.5f);
+      auto vol = [&] (int lane, bool on) { auto* q = p.params.getParameter ("lane" + juce::String (lane + 1) + "_vol"); q->setValueNotifyingHost (on ? q->getDefaultValue() : 0.0f); };
+      p.loadLaneSample (3, writeWav ("pig_dc.wav", dc)); p.loadLaneDrum (4, znare);          // lanes 4 and 5 are the hi-hats, which choke each other
+      set (4, K::Ring, 400);
+      fresh(); hit (0, 3); hit (2, 4); hit (4, 3); vol (4, false);          // listening to the sample only
+      a = play (p, h, beat, { 512 });
+      const float s1 = peakOf (a, row, 2 * row), s2 = peakOf (a, 2 * row + 400, 4 * row);
+      vol (4, true); vol (3, false);                                         // and to the drum only
+      a = play (p, h, 2 * beat, { 512 });
+      const float d1 = peakOf (a, 3 * row, 4 * row), d2 = peakOf (a, 4 * row + 400, 2 * beat);
+      check (s1 > 0.3f && s2 < 1.0e-4f && d1 > 0.001f && d2 < 1.0e-4f, "drums and samples choke each other (" + juce::String (s1, 4) + " to " + juce::String (s2, 4) + ", " + juce::String (d1, 4) + " to " + juce::String (d2, 4) + ")");
+      vol (3, true);
+      const bool was = p.lane (4).drum != nullptr; p.loadLaneSample (4, writeWav ("pig_dc.wav", dc));
+      check (was && p.lane (4).drum == nullptr && p.lane (4).sample != nullptr, "a sample replaces a drum"); }
+
+    // Notes change the pitch. Like a sampler: an octave up is the same thing at double speed. Otherwise: the same tones an octave up.
+    { set (0, K::Variation, 0); set (0, K::Noise, -30);
+      auto one = [&] (int note, int num) { fresh(); hit (0, 0, 64, note); return play (p, h, num, { 512 }); };
+      auto middle = [] (const std::vector<float>& v) { double sum = 1e-30, at = 0; for (double f = 20; f < 1200; f *= 1.01) { double c = 0, d = 0; for (size_t i = 0; i < v.size(); ++i)          // the average pitch of all its tones
+                    { c += v[i] * std::cos (2 * juce::MathConstants<double>::pi * f * (double) i / 48000); d += v[i] * std::sin (2 * juce::MathConstants<double>::pi * f * (double) i / 48000); } sum += (c * c + d * d) * f; at += (c * c + d * d) * f * std::log2 (f); } return std::pow (2.0, at / sum); };
+      const auto low = one (60, 9600), high = one (72, 4800);
+      std::vector<float> twice; for (size_t i = 0; i < 4800; ++i) twice.push_back (low[2 * i]);
+      check (apart (twice, high, 0, 0, 4800) < -30, "like a sampler, an octave up is the same drum at double speed (" + juce::String (apart (twice, high, 0, 0, 4800), 0) + " dB apart)");
+      set (0, K::Sampler, 0); set (0, K::Bend, 0);
+      const double f1 = middle (one (60, 9600)), f2 = middle (one (72, 9600));
+      check (std::abs (f2 / f1 - 2) < .25, "otherwise only the pitch moves (" + juce::String (f1, 0) + " to " + juce::String (f2, 0) + " Hz)");
+      p.resetLaneDrum (0); }
+
+    // MIDI plays drums too, the same on every play.
+    { fresh(); auto midiPlay = [&] { juce::AudioBuffer<float> buf (2, 512); juce::MidiBuffer m; p.prepareToPlay (48000, 512); h.playing = true; std::vector<float> o;
+        for (int i = 0; i < 40; ++i) { h.ppq = i * 512 / 24000.0; m.clear(); if (i % 10 == 0) m.addEvent (juce::MidiMessage::noteOn (1, p.lane (1).midiNote, (juce::uint8) 90), 17);
+                                       p.processBlock (buf, m); for (int k = 0; k < 512; ++k) o.push_back (buf.getSample (0, k)); } return o; };
+      const auto x = midiPlay(), y = midiPlay();
+      check (peakOf (x, 0, 5000) > 0.01f && peakOf (x, 0, 17) == 0 && x == y, "MIDI notes play drums, the same every time"); }
+
+    // Saving with the project: the drum itself goes along, and turned knobs stay turned.
+    { set (0, K::Tune, -3.5f); set (0, K::Clip, 12); set (1, K::Overlap, 1); fresh(); hit (0, 0); hit (4, 1, 50); hit (9, 0, 30);
+      a = play (p, h, 4 * beat, { 512 });
+      juce::MemoryBlock mb; p.getStateInformation (mb);
+      auto qHeap = std::make_unique<PIGTrackerAudioProcessor>(); auto& q = *qHeap; FakeHost h2; q.setPlayHead (&h2); q.setPlayConfigDetails (0, 2, 48000, 4096); q.prepareToPlay (48000, 4096);
+      q.setStateInformation (mb.getData(), (int) mb.getSize());
+      b = play (q, h2, 4 * beat, { 512 });
+      check (q.lane (0).drum != nullptr && q.lane (0).name == p.lane (0).name && apart (a, b, 0, 0, (int) a.size()) < -100, "a saved project comes back with the same drums, knobs and sound ("
+             + juce::String (apart (a, b, 0, 0, (int) a.size()), 0) + " dB apart, " + juce::String (mb.getSize() / 1024) + " KB)");
+      const auto out = wav().getSiblingFile ("Test drum.blastdrum");
+      check (p.saveLaneDrum (0, out) && q.loadLaneDrum (4, out) && std::abs (q.params.getRawParameterValue (PIGTrackerAudioProcessor::knobParamId (4, K::Tune))->load() + 3.5f) < .02f
+             && q.lane (4).name == "Test drum" && q.lane (4).drum->start.size() == 2, "\"Save as\" keeps the knobs");
+      p.loadLaneDrum (0, kick); p.loadLaneDrum (1, snare); }
+
+    // Nothing is requested from the system while playing, and other sample rates work.
+    { fresh(); for (int r = 0; r < 64; ++r) for (int l = 0; l < 8; ++l) if (r == 0) p.loadLaneDrum (l, l % 2 ? snare : kick);
+      for (int r = 0; r < 64; ++r) for (int l = 0; l < 8; ++l) { hit (r, l, 64 - (r * 7 + l * 5) % 50); }
+      for (int l = 0; l < 8; ++l) { set (l, K::Overlap, 1); if (l > 5) { set (l, K::Clip, 9); set (l, K::Crunch, 50); } }
+      p.prepareToPlay (48000, 512); juce::AudioBuffer<float> buf (2, 512); juce::MidiBuffer m; h.playing = true; float top = 0; bool bad = false; double worst = 0;
+      const int before = allocations; int made = 0; const auto t0 = juce::Time::getMillisecondCounterHiRes();
+      for (int i = 0; i < 1500; ++i) { h.ppq = i * 512 / 24000.0; const auto t = juce::Time::getMillisecondCounterHiRes(); const int n0 = allocations; p.processBlock (buf, m); made += allocations - n0;
+                                       worst = juce::jmax (worst, juce::Time::getMillisecondCounterHiRes() - t); for (int k = 0; k < 512; ++k) { const float v = buf.getSample (0, k); bad = bad || ! std::isfinite (v); top = juce::jmax (top, std::abs (v)); } }
+      juce::ignoreUnused (before);
+      const double took = juce::Time::getMillisecondCounterHiRes() - t0;
+      check (made == 0, "playing asks the system for no memory (" + juce::String (made) + " times)");
+      check (! bad, "no broken numbers with 64 hits a second");
+      std::cout << "      8 lanes of drums on every row, ringing over each other: " << juce::String (100 * took / (1500 * 512 / 48.0), 1) << " % of one core on average, worst block "
+                << juce::String (100 * worst / (512 / 48.0), 0) << " % (slow test build), peak " << top << std::endl;
+      fresh(); hit (0, 0); bool rates = true;
+      for (double sr : { 44100.0, 88200.0, 96000.0, 192000.0 }) { const auto v = play (p, h, 20000, { 512 }, 0, sr); const float pk = peakOf (v, 0, 20000); rates = rates && pk > .05f && pk < 4; }
+      check (rates, "44.1, 88.2, 96 and 192 kHz play"); }
+}
+
 int main()
 {
     juce::ScopedJuceInitialiser_GUI init;
@@ -78,7 +271,7 @@ int main()
         w->writeFromAudioSampleBuffer (b, 0, 8);
     }
 
-    PIGTrackerAudioProcessor p;
+    auto pHeap = std::make_unique<PIGTrackerAudioProcessor>(); auto& p = *pHeap;
     FakeHost host; p.setPlayHead (&host);
     p.setPlayConfigDetails (0, 2, 48000, 512);
     p.prepareToPlay (48000, 512);
@@ -134,7 +327,7 @@ int main()
 
     // State round trip
     juce::MemoryBlock mb; p.getStateInformation (mb);
-    PIGTrackerAudioProcessor q; q.setStateInformation (mb.getData(), (int) mb.getSize());
+    auto qHeap = std::make_unique<PIGTrackerAudioProcessor>(); auto& q = *qHeap; q.setStateInformation (mb.getData(), (int) mb.getSize());
     bool same = q.pattern().rows == p.pattern().rows && q.lane (0).sample && q.lane (0).sample->file == wav;
     for (int r = 0; r < p.pattern().rows; ++r) same = same && q.pattern().at (r, 0).note == p.pattern().at (r, 0).note
                                                        && q.pattern().at (r, 0).param == p.pattern().at (r, 0).param;
@@ -142,7 +335,7 @@ int main()
 
     // Phase 2 -------------------------------------------------------------
     {
-        PIGTrackerAudioProcessor s; FakeHost h; s.setPlayHead (&h);
+        auto sHeap = std::make_unique<PIGTrackerAudioProcessor>(); auto& s = *sHeap; FakeHost h; s.setPlayHead (&h);
         s.setPlayConfigDetails (0, 2, 48000, 512); s.prepareToPlay (48000, 512);
         s.loadLaneSample (0, wav);
         auto hit = [&] (int row, std::function<void (pt::Cell&)> fx = [] (pt::Cell&) {})
@@ -218,15 +411,17 @@ int main()
 
         // State keeps patterns, order list and the edited pattern
         juce::MemoryBlock mb2; s.getStateInformation (mb2);
-        PIGTrackerAudioProcessor t; t.setStateInformation (mb2.getData(), (int) mb2.getSize());
+        auto tHeap = std::make_unique<PIGTrackerAudioProcessor>(); auto& t = *tHeap; t.setStateInformation (mb2.getData(), (int) mb2.getSize());
         check (t.song().patterns.size() == 2 && t.song().order == s.song().order
                && t.song().patterns[1].rowsPerBeat == 3 && t.editPatternIndex() == s.editPatternIndex(),
                "state keeps patterns, order list and edited pattern");
     }
 
+    drumTests();
+
     // Default kit and beat: audible and not clipping.
     {
-        PIGTrackerAudioProcessor d; FakeHost h2; d.setPlayHead (&h2);
+        auto dHeap = std::make_unique<PIGTrackerAudioProcessor>(); auto& d = *dHeap; FakeHost h2; d.setPlayHead (&h2);
         d.setPlayConfigDetails (0, 2, 48000, 512); d.prepareToPlay (48000, 512);
         d.params.getParameter ("sync")->setValueNotifyingHost (0.0f);
         d.params.getParameter ("play")->setValueNotifyingHost (1.0f);
@@ -244,7 +439,7 @@ int main()
 
     // Editor snapshot for eyeballing the layout (written next to the impulse wav).
     {
-        PIGTrackerAudioProcessor d;
+        auto dHeap = std::make_unique<PIGTrackerAudioProcessor>(); auto& d = *dHeap;
         d.editCell (5, 1, [] (pt::Cell& c) { c.note = 60; c.instrument = 2; c.volume = 40; c.setDelay (3); });
         d.editCell (14, 1, [] (pt::Cell& c) { c.note = 60; c.instrument = 2; c.volume = 64; c.setRetrig (2, 3); });
         d.editCell (16, 3, [] (pt::Cell& c) { c.note = pt::kNoteCut; });
@@ -272,6 +467,11 @@ int main()
         }
         snapshot (0, "pig_editor.png");
         snapshot (1, "pig_tracker.png");
+        if (const auto f = PIGTrackerAudioProcessor::drumFiles (pt::drumfile::folder()); ! f.isEmpty())
+        {
+            d.loadLaneDrum (0, f[0]); snapshot (0, "pig_drum.png");
+            d.loadLaneDrum (1, f.getLast()); d.selectedLane = 1; d.panelMore = true; snapshot (0, "pig_drum_more.png");
+        }
         std::unique_ptr<juce::AudioProcessorEditor> ed;
         ed.reset();
         std::cout << "      editor deleted" << std::endl;
