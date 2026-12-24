@@ -24,7 +24,7 @@ only what the recipe is matched to. It isn't played back.
 
 | Feature | What it does | Status |
 |---|---|---|
-| Drop in one sample | One hit is enough. The computer builds a recipe that matches it, in about half a minute to two and a half minutes for a kick | Works in the lab |
+| Drop in one sample | One hit is enough. The computer builds a recipe that matches it, in about half a minute to two and a half minutes for a kick, three to five for a snare | Works in the lab |
 | "What kind of drum is this?" | You pick the behavior it borrows: muffled kick, open kick, and two kinds of snare so far (the crack fades on soft hits, or it stays) | Works in the lab (snares: Built, not heard) |
 | "How hard was this hit?" | Where your sample sits in the velocity range, usually about 80%. The engine works out softer *and* harder hits from there | Works in the lab |
 | Reads old samples | Spots flat, clipped tops by itself. The old sample rate is read too, if the raw tracker sample is there | Works in the lab |

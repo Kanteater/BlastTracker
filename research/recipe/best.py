@@ -7,6 +7,8 @@ def low(x): return np.fft.irfft(np.fft.rfft(x) * (np.fft.rfftfreq(len(x), 1 / SR
 def wave(r, x):
     with torch.no_grad(): y = num(tones(r, r['n']) + push(r, r['n']))
     a, b = low(x), low(y); return max(0., 1 - ((a - b) ** 2).sum() / (a ** 2).sum())
+def pick(n, starts=range(3)):
+    """the best start becomes the recipe; gives how much of the lows it found as a wave, 0 - 1"""
+    x = np.load(f'{O}{n}.npy'); R = [load(f'{O}{n}_s{s}.npz') for s in starts]; J = [float(r['J']) for r in R]; w = [wave(r, x) for r in R]; b = int(np.argmin([j - .1 * v for j, v in zip(J, w)])); shutil.copy(f'{O}{n}_s{list(starts)[b]}.npz', f'{O}{n}.npz'); print(n, 'best start', list(starts)[b], [round(j, 4) for j in J], 'lows as a wave', [f'{100 * v:.0f}%' for v in w]); return w[b]
 if __name__ == '__main__':
-    for n in sys.argv[1:]:
-        x = np.load(f'{O}{n}.npy'); R = [load(f'{O}{n}_s{s}.npz') for s in range(3)]; J = [float(r['J']) for r in R]; w = [wave(r, x) for r in R]; b = int(np.argmin([j - .1 * v for j, v in zip(J, w)])); shutil.copy(f'{O}{n}_s{b}.npz', f'{O}{n}.npz'); print(n, 'best start', b, [round(j, 4) for j in J], 'lows as a wave', [f'{100 * v:.0f}%' for v in w])
+    for n in sys.argv[1:]: pick(n)

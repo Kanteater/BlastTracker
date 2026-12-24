@@ -21,12 +21,13 @@ def beat(step, steps, hits, snare, voices, sn, dB=lambda p: .21 * (p - 100)):
 def card(i): return f'<div class="card" id="{i}"></div>'
 def switch(text, on=True): return f'<label class="sw"><input type="checkbox" data-sw{" checked" if on else ""}> {text}</label>'
 def save(title, body, loops):
+    # testing a page: set window.MUTE = true right after loading it, before the first click, and reload it afterwards. Otherwise the test plays through the speakers
     """writes ../listen/<title>.html. Switches: a ~ in a clip's name becomes a 0 or 1 for every switch on the page; a loop then holds the recording first, and after it one voice for every combination (00, 01, 10, 11), then whatever data-w=2 and up should play"""
     ms = max(v[0] for v in K.values()); mn = max(v[1] for v in K.values()); D = dict(audio=A, gain={k: [round(v[0] / ms, 5), round(v[1] / mn, 5)] for k, v in K.items()}, rows=ROWS, loops=loops)
     kit = open(H + '/../drumlab/kit_page.html').read(); css = kit[kit.index('<style>'):kit.index('</style>') + 8]; vp = open(H + '/../drumlab/velocity_page.py').read(); live = vp[vp.index('let hear=0'):vp.index("'''\nhtml = head")]
     html = f'''<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>{title}</title><meta name="viewport" content="width=device-width,initial-scale=1">{css}<style>h3{{font-size:16px;margin:22px 0 0}}.sw{{display:inline-block;margin:4px 22px 4px 0;font-weight:600;cursor:pointer}}.sw input{{width:18px;height:18px;vertical-align:-3px;margin-right:6px}}summary{{cursor:pointer;margin:6px 0;color:var(--u)}}</style></head><body><main>
 {body}</main><script>
-const D={json.dumps(D)};const $=s=>document.querySelector(s);let ac,buf={{}},live=[],timers=[],mg;const out=()=>{{if(!mg){{mg=ac.createGain();mg.gain.value=.7;mg.connect(ac.destination)}}return mg}};
+const D={json.dumps(D)};const $=s=>document.querySelector(s);let ac,buf={{}},live=[],timers=[],mg;const out=()=>{{if(!mg){{mg=ac.createGain();mg.gain.value=window.MUTE?0:.7;mg.connect(ac.destination)}}return mg}};
 const raw=w=>{{const s=atob(w),u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i);return ac.decodeAudioData(u.buffer)}};
 async function get(k){{ac??=new AudioContext();if(ac.state!='running')await ac.resume();return buf[k]??=await raw(D.audio[k])}}
 function stop(){{live.forEach(n=>{{try{{n.stop()}}catch(e){{}}}});live=[];timers.forEach(clearTimeout);timers=[];document.querySelectorAll('button.on').forEach(b=>b.classList.remove('on'))}}

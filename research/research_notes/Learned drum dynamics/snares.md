@@ -105,10 +105,47 @@ The user on the six kits: "a big improvement. the freak variations are gone, and
 Average miss against the real drum, all bands, before -> after (first 30 ms / 30 - 120 / 120 - 350):
 - 100 %: echo-free 1.8 -> 1.6 / 1.1 -> 0.9 / 3.5 -> 3.0 dB, birch 1.3 -> 1.2 / 1.5 -> 1.2 / 2.0 -> 1.7, SM 1.6 -> 1.4 / 1.2 -> 1.3 / 1.9 -> 1.4, Naked 2.8 -> 3.0 / 2.3 -> 2.0 / 3.0 -> 2.4, Unruly 1.8 -> 1.6 / 1.3 -> 1.2 / 1.4 -> 1.6, Big Rusty 1.0 -> 0.7 / 1.4 -> 1.4 / 1.6 -> 1.6.
 - 40 %: mostly a little better; Naked Drums still furthest off (4.2 -> 3.9 / 2.6 -> 2.3 / 3.8 -> 3.1).
-- Still weak: SM Drums' click at 100 % is 5 - 7 dB too weak above 4 kHz; Unruly's 5 dB too weak at 1 - 2 kHz. The kicks are sample-identical to before.
+- Still weak: Unruly's click is 5 dB too weak at 1 - 2 kHz. The kicks are sample-identical to before.
 
 Page: `listen/Snares, click and ring.html` (`snare_kits_page.py`), new against before against the real drum, and each fix alone.
 
+## Hands-off: one sample in, no numbers per drum (24 December 2026)
+The user on the click and the ring: "sounds good!", but "i want to make sure we haven't veered off into make specific rules for each drum". Fair: the engine has no rule for any one drum, but some numbers per drum (choke, loud, slide, amount, wire length), the hit to copy and the takes to average had been chosen by hand, most of all on Naked Drums. "The goal here is to have it be as drag-and-drop as possible, with a bit of manual tweaking at the end for polishing or mixing up the sound."
+
+**Benchmark:** the approved six are locked in `research/out/recipe/benchmark-snares-2026-12-24/` (recipes, sounds, real hits, code = commit 178a5cb). Never write there.
+
+**`drop.py <file> <name> [strength %]`** does everything by itself: cuts the sample (starts at the strike, ends 60 dB down), three fits side by side, best one stays, wires, click tuned to this one recording. What one hit can't show is a typical snare, the average of the six kits: choke 0.4, loud 0.5, slide 0, amount 1, the ring as it is in the sample.
+
+**Test:** one hit per kit at about 80 %, drawn at random, never the one used before (echo-free 4_2, birch 7_2, SM 28_4, Naked 4_7, Unruly 4_2, Big Rusty 8_3). Not fully blind: the velocity rules were learned partly from the echo-free drum and other snares, and the typical values come from these six kits. SM Drums, birch and Big Rusty were never used to learn the velocity rules.
+
+**Three things only this test brought out** (all fixed for every sound, none for one drum):
+- *A swallowed line.* Since commit 0cc28c7 a comment in `fit.py` had cut off the rest of its line, so the first of the three starts threw away the pitch drop it had just measured (`bend_guess`). It only matters where the pitch clearly drops: of the six, Naked Drums. For the other five the guess is "no drop", so nothing changes, in the benchmark either. It did not cause the failure below: with the line repaired the first start still found only 31 % of Naked's lows, another start saved it.
+- *Length.* With 1.5 s of sound all three starts lost Naked Drums' main note (lows as a wave 7, 0 and 68 %; it built a 115 Hz note with a big drop and filled the rest with noise). With 0.8 s: 91, 99 and 51 %; with 0.4 s: 96, 99 and 90 %. Now 0.8 s at most, as in the benchmark. The program also checks itself: under 80 % it tries three more starts.
+- *The click was tuned to the wires.* `tick.attack` took the loudest moment of the first 15 ms as the spike. On SM Drums that was the wires, so the click got 17 - 21 dB too loud above 8 kHz, in the benchmark too (left as approved). The other five are within about 5 dB. The earlier remark that SM Drums' click is too weak up high was this mistake.
+
+**Results** (`drop_check.py`; average miss against the average real hit, all bands and moments, dB; floor = half the real hits against the other half):
+
+| | Echo-free | Birch | SM | Naked | Unruly | Big Rusty | all |
+|---|---|---|---|---|---|---|---|
+| 100 % hands-off | 2.6 | 1.5 | 1.7 | 2.2 | 1.4 | 1.3 | **1.8** |
+| 100 % same, with my numbers per drum | 2.3 | 1.6 | 1.4 | 2.2 | 1.3 | 1.3 | 1.7 |
+| 100 % benchmark | 1.8 | 1.4 | 1.4 | 2.5 | 1.5 | 1.2 | 1.6 |
+| 80 % hands-off | 1.8 | 1.0 | 1.3 | 1.1 | 0.9 | 1.1 | **1.2** |
+| 80 % benchmark | 1.0 | 0.9 | 1.1 | 1.4 | 0.7 | 0.8 | 1.0 |
+| 40 % hands-off | 2.0 | 1.9 | 2.1 | 2.9 | 1.8 | 2.2 | **2.1** |
+| 40 % same, with my numbers per drum | 2.5 | 2.1 | 2.0 | 2.6 | 1.7 | 2.2 | 2.2 |
+| 40 % benchmark | 2.5 | 2.6 | 1.7 | 3.1 | 2.2 | 2.1 | 2.4 |
+| floor | 0.6 | 0.7 | 0.7 | 0.5 | 0.4 | 0.8 | 0.6 |
+
+- The numbers per drum hardly matter (0.1 dB on average). The typical snare will do.
+- What is left at 80 % is mostly the sample itself: each recipe is about as far from its own sample as one real hit is from the average hit. The echo-free sample happens to ring 8 - 9 dB less than usual at 250 - 320 Hz, and so does its recipe, so its hard hits ring too short. One sample can't show that; the Ring knob is for it.
+- Hit to hit the recipes vary a little more than the real drums (0.7 - 1.2 dB against 0.4 - 0.7).
+- 3 - 5 minutes per sample.
+
+Page: `listen/Snares, hands-off.html` (`drop_page.py`), hands-off against the benchmark against the real drum.
+
+**Verdict:** "honestly, these sound great and on average better than the previous benchmark". The numbers say about even: 2.16 dB against 2.11 for single hits against single real hits (one real hit against another: 1.28). Hands-off is closer on Naked Drums at every strength, on soft hits in general and on SM Drums' click; the benchmark on loud hits, most of all the echo-free ring. So this measure doesn't hear all that the user hears. Saved, locked: `research/out/recipe/hands-off-snares-2026-12-24/`.
+
 ## Next
-1. The user's ears on the click and the ring; does the crack fade or stay on soft hits (no answer yet)?
+1. Some new samples through `drop.py`; does the crack fade or stay on soft hits (no answer yet)?
 2. Then FL Studio snares, a tracker snare, and the explosion told that it is a snare: "we'll try fl studio and others after it's confirmed working on these".

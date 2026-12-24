@@ -1,0 +1,41 @@
+"""Drag and drop: one recording in, a playable snare out. No numbers per drum, nobody helps.   python drop.py <file.wav|flac> <name> [how hard the hit is, %; 80]   (bp-venv; about 2 - 5 minutes)
+1 load: mono, 44.1 kHz, starts at the strike, ends where the sound has fallen 60 dB for good, after .8 s at the latest (it rings on by itself; with 1.5 s the fitter lost a snare's main note).   2 fit: three starts side by side, the best one stays (fit.py, best.py). If it found less than 80 % of the low end as a wave, three more.   3 the wires are read from the recording (wires.py).
+4 click: the strike is made as sharp as in this one recording (tick.py).   5 what one hit can't show (how the drum changes with force, how hits differ) = the typical snare below, the same for every sound.
+-> ../out/recipe/drop/<name>.npz (recipe), .npy (what it learned from), <name>_extra.npz (click)"""
+import sys, os, subprocess, time, numpy as np
+HERE = os.path.dirname(os.path.abspath(__file__)); OUT = HERE + '/../out/recipe/drop/'
+# the average of the six measured kits, rounded: how much the wires choke the ring on soft hits, how much the loudest hits crack instead of hiss. slide 0 and amount 1: only one drum of six asked for anything else
+TYPICAL = dict(choke=.4, loud=.5, slide=0., amount=1.); LEAD = 441; SR = 44100
+def cut(p, down=60., most=.8):
+    import soundfile as sf; from math import gcd; from scipy.signal import resample_poly, butter, sosfilt
+    x, sr = sf.read(p, always_2d=True); x = x.mean(1); g = gcd(sr, SR); x = resample_poly(x, SR // g, sr // g) if sr != SR else x; x = sosfilt(butter(2, 20, 'high', fs=SR, output='sos'), x); i = max(0, int(np.argmax(np.abs(x) > .05 * np.abs(x).max())) - 22); x = np.r_[np.zeros(LEAD), x][i:]; x[:LEAD // 2] *= np.linspace(0, 1, LEAD // 2)
+    e = np.sqrt(np.convolve(x ** 2, np.ones(441) / 441, 'same')); n = min(int(np.flatnonzero(e > e.max() * 10 ** (-down / 20))[-1]) + 441, LEAD + int(most * SR)); whole = n < len(x) - 400; n = max(n, LEAD + int(.25 * SR)); x = np.r_[x, np.zeros(max(0, n - len(x)))][:n]; m = min(880, n // 8)
+    if whole: x[-m:] *= np.linspace(1, 0, m) ** 2
+    return x / np.abs(x).max() * .5
+def finish(name, at):
+    """steps 3 and 4, in modifier-venv"""
+    from behave import hit, load, torch; import wires as W, tick as K
+    torch.set_num_threads(1); r = load(OUT + name + '.npz'); x = np.load(OUT + name + '.npy'); w = W.read(r, x, at); m, c, up, low = K.tune(K.read(r, x, w), [x], lambda c: [hit(r, 'snare', 0., int(100 * at) + 50 + i, stretch=1., w=w, at=at, click=c, **TYPICAL) for i in range(6)]); np.savez(OUT + name + '_extra.npz', at=c['at'], db=c['db'], bed=c['bed'], hard=at)
+    print(f'{name}: {len(r["lf"])} tones, wires after {1e3 * w["on"]:.0f} ms, main note {w["f0"]:.0f} Hz, click at {1e3 * c["at"]:.1f} ms; click still off by (four octaves, dB)', np.round(up, 1))
+def open_(name):
+    """a dropped snare, ready to play: hit(r, 'snare', dB, seed, **kw)"""
+    from behave import load; import wires as W
+    r = load(OUT + name + '.npz'); X = np.load(OUT + name + '_extra.npz'); at = float(X['hard']); return r, at, dict(TYPICAL, stretch=1., at=at, w=W.read(r, np.load(OUT + name + '.npy'), at), click=dict(at=float(X['at']), db=X['db'], bed=X['bed']))
+if __name__ == '__main__':
+    if sys.argv[1] == 'finish': finish(sys.argv[2], float(sys.argv[3])); sys.exit()
+    if sys.argv[1] == 'choose': from best import pick; sys.exit(0 if pick('drop/' + sys.argv[2], [int(v) for v in sys.argv[3:]]) >= .8 else 3)
+    p, name = sys.argv[1:3]; at = float(sys.argv[3]) if len(sys.argv) > 3 else 80.; t = time.time(); os.makedirs(OUT, exist_ok=True); x = cut(p); np.save(OUT + name + '.npy', x); q = 'drop/' + name; PY = os.path.expanduser('~/dev/modifier-venv/bin/python'); env = dict(os.environ, OPENBLAS_NUM_THREADS='1', VECLIB_MAXIMUM_THREADS='1', OMP_NUM_THREADS='1', THREADS='1', KMP_WARNINGS='0', PYTHONWARNINGS='ignore'); run = lambda *a, **k: subprocess.Popen([PY, *map(str, a)], cwd=HERE, env=env, **k)
+    show = lambda o: print('\n'.join(l for l in o.split('\n') if l and 'OMP' not in l), flush=True)
+    for starts in ((0, 1, 2), (0, 1, 2, 3, 4, 5)):
+        new = [s for s in starts if s >= len(starts) - 3]
+        for s in new:
+            if os.path.exists(f'{OUT}{name}_s{s}.npz'): os.remove(f'{OUT}{name}_s{s}.npz')          # so a crash can never pass off an old recipe as a new one
+        J = [run('fit.py', q, s, 5, 60, stdout=open(f'{OUT}{name}_s{s}.log', 'w'), stderr=subprocess.STDOUT) for s in new]
+        if any([j.wait() for j in J]): sys.exit(f'{name}: a fit failed, see {OUT}{name}_s*.log')
+        j = run('drop.py', 'choose', name, *starts, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True); show(j.communicate()[0])
+        if j.returncode == 0: break
+        if j.returncode != 3: sys.exit(1)
+        print(f'{name}: the low end is not right yet' + (', trying three more' if len(starts) == 3 else ': listen closely, this one may need another sample'), flush=True)
+    j = run('drop.py', 'finish', name, at, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True); show(j.communicate()[0])
+    if j.returncode: sys.exit(1)
+    print(f'{name}: {(len(x) - LEAD) / SR:.2f} s of sound, done in {time.time() - t:.0f} s')

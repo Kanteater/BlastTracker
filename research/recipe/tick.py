@@ -21,12 +21,12 @@ def play(c, n, gain=0., t0=0.):
 
 EDGE = [1000, 2000, 4000, 8000, 16000]
 def attack(X):
-    """the strike of some takes in half-ms steps, for four octaves: how high the spike is, how loud it is 1 - 4 ms later (dB against each take's own loudness)"""
+    """the strike of some takes in half-ms steps, for four octaves: how high the spike is, how loud it is 1 - 4 ms later (dB against each take's own loudness). The spike is looked for within half a millisecond only: later on the wires can be louder than the stick"""
     o = np.zeros((4, 24)); st = (np.arange(24) * .0005 - .002) * SR
     for x in X:
         x = np.asarray(x, float); x = x / np.sqrt((x[LEAD:LEAD + int(.08 * SR)] ** 2).mean()); y = x[:LEAD + 1500] * np.r_[np.ones(LEAD + 1300), np.linspace(1, 0, 200)]; Y = np.fft.rfft(y, 4096); F = np.fft.rfftfreq(4096, 1 / SR)
         for b in range(4): e = np.convolve(np.fft.irfft(Y * ((F > EDGE[b]) & (F < EDGE[b + 1])), 4096) ** 2, np.ones(22) / 22, 'same'); a = LEAD - 60 + int(np.argmax(e[LEAD - 60:LEAD + 260])); o[b] += e[(a + st).astype(int)]
-    o /= len(X); return 10 * np.log10(o.max(1) + 1e-12), 10 * np.log10(o[:, 6:13].mean(1) + 1e-12)
+    o /= len(X); return 10 * np.log10(o[:, 3:6].max(1) + 1e-12), 10 * np.log10(o[:, 6:13].mean(1) + 1e-12)
 def tune(c, takes, play_hits, rounds=8):
     """turns the click and the hiss right after it up and down until the strike is as sharp as in the recordings. play_hits(c) gives some hits of the recipe with this click"""
     want = attack(takes); c = dict(c); lo = c['db'].max() - 45; bed0 = c['bed'].copy(); aft = np.zeros(4); mid = np.log2(np.sqrt(np.array(EDGE[1:]) * EDGE[:-1])); best = (1e9, c)
