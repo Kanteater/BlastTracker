@@ -151,7 +151,11 @@ Page: `Znare from jmind.html`. Two versions, fitted separately: C-5, and A-4 (ho
 
 General things it brought to `drop.py`: samples straight from an .it file at any note (`itsample.py`); a sample cut off while it still sounds is fitted only up to there; flat tops and the sampler's rate become pedals after the fit; the main note is looked for from 75 Hz up instead of 110 (the six kits keep theirs).
 
-Measured after the verdict: the sample's hiss holds until about 160 ms, drops 6 dB within 30 ms and stops dead at 287 ms (C-5); the recipe goes down in a straight line and rings some 300 ms on. No rattle pulse was found (depth 0), so all of it is hiss. 20 % of the energy over 1.3 kHz lies above half the sampler's own rate: sampler grit, which the engine counts as wires. **Idea:** fit tracker samples without the sampler's steps and let the crunch put them back.
+Measured after the verdict: the sample's hiss holds until about 160 ms, drops 6 dB within 30 ms and stops dead at 287 ms (C-5); the recipe goes down in a straight line and rings some 300 ms on. No rattle pulse was found (depth 0), so all of it is hiss. 20 % of the energy over 1.3 kHz lies above half the sampler's own rate: sampler grit, which the engine counts as wires. **Knobs for it** (`knobs.py`, live page `Znare, wire knobs.html`): level (`wires`), decay (`loose`, one curve for all of the wires) and, new, a gate (`gate`: when they start to drop; `release`: how long until they are 40 dB down, .1 s unless set). The user on the gate at .1 s: "it cuts off a bit too abruptly, but i think this is the right direction" (had it at 335 ms on C-5). Untouched they change nothing. Closest to the sample with .1 s release: decay 100 %, gate 280 ms (C-5; the sample stops at 287) and 300 ms (A-4; it stops at 342): the hiss is then off by 0.8 and 1.4 dB instead of 1.7 and 2.7, counting the silence after its end.
+
+**The user's setting for Znare:** gate where the sample stops, release 240 ms: "sounds natural-ish", "plausibly snare like". And: "the sample is longer when lower so that setting will [have] to correlate". So the setting is stored as `gate=end` (`drop.py set <name> gate=end release=.24`, kept in `<name>_set.json`, put on by `open_()`): 287 ms at C-5, 342 at A-4. A-4 was heard at 280, not yet at 342.
+
+**Idea:** fit tracker samples without the sampler's steps and let the crunch put them back.
 
 ## Next
 1. More new samples through `drop.py`; does the crack fade or stay on soft hits (no answer yet)?

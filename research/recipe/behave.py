@@ -39,8 +39,8 @@ def top(p):
 def snap(f, kt, w):
     """what the loudest hits do on top, dB per dB of top(): the stick's crack grows faster and the wires right after it hardly grow (15 of 16 real snares; how much differs)"""
     s = W.smooth((kt - w['on']) / .006 + .5)[None]; o = W.own(f)[:, None]; up = .85 / (1 + (2000 / f) ** 4)[:, None]; dip = .75 * (1 - W.smooth((np.maximum(kt, w['on']) - .035) / .045))[None]; return up * (o + (1 - o) * (1 - s)), -dip * np.ones((len(f), 1)), up * (1 - s) - o * dip * s
-def hit(r, kind=None, d=0., seed=0, vary=1., amount=1., stretch=None, square=0, parts=False, waves=(0.,), follow=1., w=None, wires=0., loose=1., rattle=1., free=None, choke=1., loud=.5, at=80., click=None, typical=None, slide=0.):
-    """click: the stick's click found by tick.read() (None = the crack is all hiss). typical: dB for every tone found by ring.typical(). slide: how far the overtones slide down in pitch as they ring, as a share of the pitch on a hit at 100 %; it goes with the force squared, as the tension of a head does. What the fitted hit had is in the recipe already, so this only adds the difference. loud: how much the loudest hits of a snare crack instead of hiss (0 = like all others). at: how hard the hit was that the recipe was fitted to, %. choke: how much more than the rest of the drum a snare's overtones go away on soft hits (0 = not at all). w: the snare wires found by wires.read(); wires: their level, dB (None = off); loose: how long they rattle on; rattle: how deep they pulse. free: dB by which every overtone goes its own way from hit to hit, the main note stays (2 for snares, 0 for the rest). square: this many of the strongest tones become (rounded) square waves. follow: 1 = the pitch drop shrinks on softer hits (drums), 0 = always the same drop (drum machines). waves: more than one strike, s after each other (a flam, a clap)"""
+def hit(r, kind=None, d=0., seed=0, vary=1., amount=1., stretch=None, square=0, parts=False, waves=(0.,), follow=1., w=None, wires=0., loose=1., rattle=1., free=None, choke=1., loud=.5, at=80., click=None, typical=None, slide=0., gate=None, release=.1):
+    """click: the stick's click found by tick.read() (None = the crack is all hiss). typical: dB for every tone found by ring.typical(). slide: how far the overtones slide down in pitch as they ring, as a share of the pitch on a hit at 100 %; it goes with the force squared, as the tension of a head does. What the fitted hit had is in the recipe already, so this only adds the difference. loud: how much the loudest hits of a snare crack instead of hiss (0 = like all others). at: how hard the hit was that the recipe was fitted to, %. choke: how much more than the rest of the drum a snare's overtones go away on soft hits (0 = not at all). w: the snare wires found by wires.read(); wires: their level, dB (None = off); loose: how long they rattle on; gate: when they are shut off, s after the strike (None = never), release: how long that takes; rattle: how deep they pulse. free: dB by which every overtone goes its own way from hit to hit, the main note stays (2 for snares, 0 for the rest). square: this many of the strongest tones become (rounded) square waves. follow: 1 = the pitch drop shrinks on softer hits (drums), 0 = always the same drop (drum machines). waves: more than one strike, s after each other (a flam, a clap)"""
     rng = np.random.default_rng(seed); n = r['n']; kt = knots(n); f = np.exp(num(r['lf'])); st = life(r) if stretch is None and kind else (stretch or 1.); y = np.zeros(n); z = np.zeros(n)
     for t0 in waves:
         tab = np.zeros((len(FM), len(MM)))
@@ -56,19 +56,21 @@ def hit(r, kind=None, d=0., seed=0, vary=1., amount=1., stretch=None, square=0, 
             g = d * choke * choked(np.r_[f, FC], w, kt); dG = dG + g[:len(f)]; dE = dE + g[len(f):] * (1 - W.own(FC))[:, None]
         x = loud * (top(at + d / .21) - top(at)) if w and kind else 0.; crack, hiss = 0., 0.
         if x: crack, hiss, both = snap(np.r_[f, FC], kt, w); dG = dG + x * both[:len(f)]; crack, hiss = x * crack[len(f):], x * hiss[len(f):]
-        if w and wires != 0 and len(f):          # tones up in the wires' range are wires too, once they have started
-            k0 = W.smooth((kt - w['on']) / .006 + .5); dG = dG + (-35. if wires is None else wires) * W.own(f)[:, None] * k0
+        squeeze = W.grip(r, w, loose, 10 ** (.0106 * x)) if w and loose != 1 else 0.          # the decay knob: one curve for all of the wires, so their colour stays
+        if w and (wires != 0 or loose != 1) and len(f):          # tones up in the wires' range are wires too, once they have started
+            k0 = W.smooth((kt - w['on']) / .006 + .5); dG = dG + ((-35. if wires is None else wires) + squeeze) * W.own(f)[:, None] * k0
             if wires is None: q = num(r['G']) - 8.686 * np.exp(num(r['ld']))[:, None] * kt[None]; q0 = np.array([np.interp(w['on'], kt, v) for v in q])[:, None]; dG = dG + .7 * np.clip(q0 - q, 0, 80) * k0 * np.exp(-(np.log2(f / w['f0']) / .3) ** 4)[:, None]          # without wires to shake, the main note rings much longer (measured)
         with torch.no_grad():
             Y = num(tones(r, n, T(dG), tau, 10 ** (.04 * d * follow), each=True, glide=None if not slide else (T(slide * (10 ** (.1 * (d + .21 * (at - 100))) - 10 ** (.021 * (at - 100))) * W.smooth((np.log2(f / (w["f0"] if w else f.min())) - .12) / .25)), 12.))) if len(f) else np.zeros((1, n))          # the bend follows the force with the power .8 (measured on kicks)
             if square:
                 for k in np.argsort(-(Y ** 2).sum(1))[:square]: a = np.sqrt(np.maximum(np.convolve(Y[k] ** 2, np.ones(441) / 441, 'same') * 2, 1e-12)); Y[k] = a * np.tanh(5 * Y[k] / a) * .8
+            if w and gate is not None and len(f): Y = Y * 10 ** (W.own(f)[:, None] * W.shut((np.arange(n) - LEAD) / SR, gate, release)[None] / 20)
             a = Y.sum(0) + 10 ** (d / 20) * num(push(r, n, tau))
         if click: a = a + K.play(click, n, d + field(tab, K.CF, np.array([click['at']]), st)[:, 0] + (x * snap(K.CF, np.array([click['at']]), w)[2][:, 0] if w and kind else 0.)); dE = dE + W.curve(click, 'bed', len(kt))
         if w is None: b = noise(r, n, rng, dE)
         else:
             g0, g1 = W.gates(r, w, n, rng, d + .21 * (at - 80), vary, loose, rattle); b = noise(r, n, rng, dE + crack + W.curve(w, 'crack', len(kt)), g0)
-            if wires is not None: b = b + noise(r, n, rng, d + field(own, FC, kt, st) + hiss + W.curve(w, 'wire', len(kt)) + W.fade(r, w, loose * 10 ** (.0106 * x) * math.exp(.04 * vary * rng.standard_normal())) + wires, g1)
+            if wires is not None: b = b + noise(r, n, rng, d + field(own, FC, kt, st) + hiss + W.curve(w, 'wire', len(kt)) + W.fade(r, w, 10 ** (.0106 * x) * math.exp(.04 * vary * rng.standard_normal())) + wires + squeeze, g1 if gate is None else g1 * 10 ** (W.shut((np.arange(n) - LEAD) / SR, gate, release) / 20))
         s = int(t0 * SR); y[s:] += a[:n - s]; z[s:] += b[:n - s]
     return finished(r, y, z, d, parts)
 def level(x): return 10 * np.log10((x[LEAD:LEAD + int(.08 * SR)] ** 2).mean() + 1e-14)

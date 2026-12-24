@@ -36,6 +36,7 @@ only what the recipe is matched to. It isn't played back.
 | Knob | What it does | Tried so far | Status |
 |---|---|---|---|
 | **Tune** | Pitch of the tones only; the noise stays put | | Built, not heard |
+| **Pitch like a sampler** | Lower also means longer, as when a tracker plays a sample lower. Every time in the sound has to stretch along, the gate on the snare wires too | | Idea |
 | **Size** | Makes the whole drum bigger or smaller, noise included | 9 semitones each way | Works in the lab |
 | **Ring** | How long it rings after the hit. The attack stays the same | about 1/3 to 2.5 times | Works in the lab |
 | **Pitch drop** | How far the pitch falls after the hit, from none to an 808-style dive | none to 5 times | Works in the lab |
@@ -55,7 +56,7 @@ only what the recipe is matched to. It isn't played back.
 | **Several strikes** | Quick strikes in a row: flams, claps, drags | Works in the lab |
 | **Tone level** | Turns the tones up or down on their own | Built, not heard |
 | **Swap parts** | The tones of one sound with the noise of another, like a kick with explosion noise | Works in the lab |
-| **Snare wires** | Their own part of the engine: they start about 10 ms after the stick and can rattle at half the drum's pitch, longer on harder hits. Knobs for how loud, how loose and how much rattle; with the wires off, the drum rings longer | Works in the lab |
+| **Snare wires** | Their own part of the engine: they start about 10 ms after the stick and can rattle at half the drum's pitch, longer on harder hits. Knobs for level, decay, gate (hold, then drop), the gate's release, and rattle; with the wires off, the drum rings longer | Works in the lab |
 | **Overtones follow velocity** | How much more than the rest of the drum the ringing goes away on soft hits. Every drum differs, so it's set per sound | Works in the lab |
 | **Loud hits crack** | How much the hardest hits get more stick crack instead of more wire hiss. Set per sound | Works in the lab on one snare, others not heard |
 | **Click** | The sharp first millisecond of the stick, as its own part instead of hiss. Could be a knob for how loud it is | Works in the lab |

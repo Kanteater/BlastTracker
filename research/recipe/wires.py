@@ -36,6 +36,12 @@ def curve(w, name, m):
 def gates(r, w, n, rng, s=0., vary=1., loose=1., rattle=1.):
     """volume curves (band x sample) for the rest of the noise and for the wires. s: strength against a hit at 80 %, dB. loose: how much longer they rattle on; their fade itself is changed in fade()"""
     t = (np.arange(n) - LEAD) / SR; on = w['on'] + 4e-4 * vary * rng.standard_normal(); o = own(FC)[:, None] * smooth((t - on) / .002 + .5)[None]; m = min(.95, w['depth'] * rattle * math.exp(.25 * vary * rng.standard_normal())) * alive(t, s); g = np.sqrt(o * (1 + m * np.cos(2 * math.pi * w['half'] * t + w['phase'] + .2 * vary * rng.standard_normal()))[None]); return np.sqrt(1 - o), g
+def shut(t, gate, release=.1):
+    """dB by which a gate closes the wires from the moment `gate` on (s after the strike; None = never): they hold, then drop quickly instead of fading in a straight line. release: how long they take to drop by 40 dB (s), which is about gone; the longer, the rounder its corner too"""
+    return np.zeros_like(t) if gate is None else -np.minimum(3.2 * np.logaddexp(0, (t - gate) / (.08 * release)), 90.)
+def grip(r, w, loose, own_=1.):
+    """what fade() does to the wires as a whole, dB at the knots, against own_ (how much longer this hit's rattle on anyway)"""
+    E = num(r['E']) + curve(w, 'wire', len(knots(r['n']))); P = lambda l: 10 * np.log10((10 ** ((E + fade(r, w, l)) / 10) * own(FC)[:, None]).sum(0) + 1e-30); return P(loose * own_) - P(own_)
 def fade(r, w, loose):
     """extra dB at the knots that makes the wires (only them) live longer or shorter"""
     k = knots(r['n']); k1 = np.where(k < w['on'], k, w['on'] + (k - w['on']) / loose); E = num(r['E']); past = np.maximum(k1 - k[-1], 0); j = k > .4 * k[-1]; j[-2:] = True; u = k[j] - k[j].mean(); return E @ interp(k1, k).T + np.minimum((E[:, j] @ u) / (u ** 2).sum(), -120.)[:, None] * past[None] - E
