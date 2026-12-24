@@ -150,3 +150,24 @@ Measured at the same loudness, hits 6-12 only. The deep lows (40-65 Hz) are righ
 - Learning from hit 10 (told 83%) halves the gap, tone in the first 110 ms as good as from hit 9 (hits 6-12: 5.5 and 5.5 dB; from 12: 6.3). From hit 12 the hard hits are right and everything below has too much.
 - The full setting makes the lows slightly worse at 100% (all below 100 Hz -2.4 instead of -1.2 dB).
 - Page: `research/listen/Groove Bias kick, which hit to learn from.html` (from 9, 10, 12; `groove@10` in `kit_guess_page.py`, `ONLY=` picks the hits). Engine unchanged. **User's verdict:** asked which guess has the right amount of thump: "From hit 10" (told 83%). So for Groove Bias the copy to go on with is `any_groove_L10_one_placedhalf.pkl`; still 11-12 dB short of body on the two hardest hits (60-100 ms), which a body knob could cover later.
+
+## Third test: Rock (close mic) from one hit, nothing adjusted (23 Dec 2026)
+Page: `research/listen/Rock kick from one hit.html`. **User's verdict: pending.**
+22 hits with their natural loudness, 20.6 dB from softest to hardest, so every hit is placed by how loud it really is (percent = 100 * (1 - dB below the hardest / 21)); no more assumed even steps. Set `rock24`, `stray.py` left nothing out. Learned from hit 19, told 80% (4.1 dB below the hardest): `OUT=placedhalf bash place.sh rock muffled 19:0:4.1`. Standard engine (whoosh fix on, tom fix off).
+
+| copy | average miss over the other hits, dB |
+|---|---|
+| hit 19, standard | 4.0 |
+| hit 19, only turned | 3.8 |
+| hit 19, full change of tone | 5.9 |
+| hit 19, tom fix | 4.2 |
+| hit 21, standard | 5.1 |
+| hit 21, only turned | 4.5 |
+| hit 21, tom fix | 4.6 |
+
+- **The half setting is right when the loudness is known.** Slap against the lows, hits 3 / 6 / 13 / 19 / 27: real -44 -40 -30 -25 -25, guess from hit 19 -44 -37 -30 -26 -21, full setting -55 -52 -34 -26 -18. So HQ Rock and Groove Bias, which seemed to need more, were most likely placed wrong: their soft hits were played softer than even steps say. Their numbers at low velocity should not be used to tune the setting.
+- **But over the whole tone the guess is no better than the turned hit** (4.0 / 3.8). The guess takes too much out of the middle on soft hits: 400-2000 Hz is 5-12 dB too low on hits 3-12 (400-700 Hz: -11 to -1).
+- **Soft hits: the lows die too fast.** 100-250 ms against the first 60: real -29 to -31 dB, guess -39 to -47. Same as heard on HQ Rock.
+- **Hard hits: the ring is too low.** Strongest tone 30-120 ms on hits 21-27: real 97-116 Hz, guess 79-81, because hit 19 itself rings at 79 while its harder neighbours don't.
+- **Body after the punch (65-105 Hz), hit 27: guess 9-15 dB too MUCH.** The opposite of Groove Bias, so a rule "harder = more body" would have been wrong. Between the real hits the body jumps by 10 dB and more without any order: it is hit-to-hit variation more than velocity.
+- **From hit 21 the tom ring is back** (strongest tone 188 Hz below 60%, real 98-120). `STEADY=1` puts it at 96-100 Hz at every velocity, 5.1 -> 4.6 dB. So far the tom fix: clearly better on Unruly and Rock from 21, nothing on Groove Bias and Rock from 19 (4.0 -> 4.2), worse on HQ Rock by ear.

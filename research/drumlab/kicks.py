@@ -24,6 +24,7 @@ SETS = Sets(anechoic=lambda: anech('BD_REG'), anechoic_damped=lambda: anech('BD_
 def flhq(k): return [(p, int(re.search(r'#(\d+)', p).group(1)), int(re.search(r'Kick (\d)', p).group(1)) - 1) for p in sorted(glob.glob(os.path.expanduser(f'~/dev/FL Kicks/Drums/Kits/HQ {k} Kit/Kick * HQ {k} #*.wav')))]          # FL Studio's stock kits, converted by flwav.py: "kick 1" and "kick 2" = two takes
 SETS.update(hqrock24=lambda: flhq('Rock'))
 SETS.update(groove24=lambda: [(p, int(re.search(r' v(\d+) ', p).group(1)), 0) for p in sorted(glob.glob(os.path.expanduser('~/dev/FL Kicks/Drums/Kits/Groove Bias/kick 1 v*.wav')))])          # one take per velocity, every hit levelled to full scale
+SETS.update(rock24=lambda: [(p, int(re.search(r'(\d+)\.wav', p).group(1)), 0) for p in sorted(glob.glob(os.path.expanduser('~/dev/FL Kicks/Drums/Kits/Rock/kick [0-9]*.wav')))])          # close mic, 22 hits with their natural loudness (21 dB from softest to hardest)
 SETS.update(unruly24=SETS['unruly20'], sm24=sm)          # the scripts for copying want names that end in 24
 def measure(name):
     H = []
