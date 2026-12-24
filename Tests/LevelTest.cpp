@@ -44,6 +44,29 @@ int main()
     for (int l = 0; l < 8; ++l) p.params.getParameter (PIGTrackerAudioProcessor::knobParamId (l, pt::knobs::Overlap))->setValueNotifyingHost (1.0f);
     load ("eight drums on every row, ringing over each other: ");
 
+    // The same, but as a DAW does it: a block every 10.67 ms on a real-time audio thread, for 10 s.
+    {
+        struct Audio : juce::Thread
+        {
+            Audio() : juce::Thread ("audio") {}
+            std::function<void (int)> block; double worst = 0; int late = 0;
+            void run() override
+            {
+                const double period = 512 / 48.0, t0 = juce::Time::getMillisecondCounterHiRes();
+                for (int i = 0; i < 940; ++i)
+                {
+                    while (juce::Time::getMillisecondCounterHiRes() < t0 + i * period) wait (1);
+                    const auto t = juce::Time::getMillisecondCounterHiRes(); block (i); const auto e = juce::Time::getMillisecondCounterHiRes();
+                    worst = juce::jmax (worst, e - t); if (e > t0 + (i + 1) * period) ++late;
+                }
+            }
+        } audio;
+        audio.block = [&] (int i) { h.ppq = i * 512 / 24000.0; p.processBlock (b, m); };
+        const bool rt = audio.startRealtimeThread (juce::Thread::RealtimeOptions().withApproximateAudioProcessingTime (512, 48000));
+        audio.waitForThreadToExit (20000);
+        std::cout << "the same as in a DAW" << (rt ? "" : " (but without real-time priority)") << ": worst block " << juce::String (100 * audio.worst / (512 / 48.0), 1) << " %, blocks too late: " << audio.late << " of 940" << std::endl;
+    }
+
     // A project from before: the same state without anything the drum engine added.
     auto oldHeap = std::make_unique<PIGTrackerAudioProcessor>(); juce::MemoryBlock mb; oldHeap->getStateInformation (mb);
     oldHeap->editCell (3, 2, [] (pt::Cell& c) { c.note = 64; c.instrument = 3; }); oldHeap->params.getParameter ("lane2_vol")->setValueNotifyingHost (.4f); oldHeap->getStateInformation (mb);

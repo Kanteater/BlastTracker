@@ -7,6 +7,7 @@
 #include "Pattern.h"
 #include "Sampler.h"
 #include "DrumKnobs.h"
+#include "DrumMaker.h"
 
 class PIGTrackerAudioProcessor : public juce::AudioProcessor
 {
@@ -83,6 +84,13 @@ public:
     bool saveLaneDrum (int lane, const juce::File& file);         // the drum with the knobs as they are now
     void resetLaneDrum (int lane);                                // knobs back to where the drum starts
     void hitLane (int lane, int vol);                             // play it once
+    void compareLane (int lane, bool playSample);                 // the lane's sample instead of its drum, or back
+
+    // A drum made from the lane's sample, in the background. When it's ready the lane plays it.
+    juce::String makeLaneDrum (int lane, int kind, int strength); // returns what went wrong, or nothing
+    void cancelLaneDrum (int lane) { maker.cancel (lane); }
+    pt::DrumMaker::State makerState (int lane) const { return maker.state (lane); }
+    std::function<void (const juce::String&)> onMakerMessage;     // the editor sets this while it's open
     static juce::Array<juce::File> drumFiles (const juce::File& folder);
     static juce::String knobParamId (int lane, int knob) { return "lane" + juce::String (lane + 1) + "_x_" + pt::knobs::all()[(size_t) knob].id; }
 
@@ -126,6 +134,8 @@ private:
     pt::drum::Player drums;
     uint64_t handHits = 0;   // hits that aren't in the song (typed, or played while stopped) just count up
     juce::AudioFormatManager formats;
+    pt::DrumMaker maker;
+    void drumMade (const pt::DrumMaker::Result& r);
 
     // Rows-per-beat changes are computed from the pattern as it was before the
     // first change, so going 4 -> 3 -> 4 gives back exactly what you had.

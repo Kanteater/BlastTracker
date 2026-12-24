@@ -17,6 +17,8 @@ public:
     void resized() override;
     void refresh();
     std::function<void (int)> onSelect;
+    std::function<void (const juce::String&)> onMessage;
+    void tick();      // shows how far this lane's drum is while one is being made
     void mouseDown (const juce::MouseEvent&) override { if (onSelect) onSelect (lane); }
 
     bool isInterestedInFileDrag (const juce::StringArray& files) override;
@@ -30,8 +32,11 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> volA, panA, velA;
     std::unique_ptr<juce::FileChooser> chooser;
     bool dropHover = false;
+    float making = -1;     // 0 - 1 while a drum is being made, else -1
 
     void showMenu();
+    void load (const juce::File& f);
+    void paintOverChildren (juce::Graphics&) override;
     void fileDragEnter (const juce::StringArray&, int, int) override { dropHover = true; repaint(); }
     void fileDragExit (const juce::StringArray&) override { dropHover = false; repaint(); }
 };

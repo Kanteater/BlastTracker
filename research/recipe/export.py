@@ -8,16 +8,16 @@ def kweight(x):
     """loudness of the first .4 s, as on the listening pages (drumlab/slap.py)"""
     y = resample_poly(x, 160, 147); y = lfilter([1.53512485958697, -2.69169618940638, 1.19839281085285], [1, -1.69065929318241, .73248077421585], y); y = lfilter([1, -2, 1], [1, -1.99004745483398, .99007225036621], y); return np.sqrt((y[:int(.4 * 48000)] ** 2).mean())
 def R(v, k=5): return [R(q, k) for q in v] if np.ndim(v) else float(f'{float(v):.{k}g}')
-def opened(n):
-    """recipe as fitted, kind of drum, keywords for hit(), finish, starting knobs"""
-    if n in SNARES or os.path.exists(DROP + n + '.npz') and n not in KICKS:
+def opened(n, kind=None, at=None):
+    """recipe as fitted, kind of drum, keywords for hit(), finish, starting knobs. kind: one of the behaviours in measure.py, for a drum made from a dropped sample (make.py)"""
+    if 'snare' in kind if kind else n in SNARES or os.path.exists(DROP + n + '.npz') and n not in KICKS:
         r, at, kw = open_(n, polish=False); r0 = load(DROP + n + '.npz'); f = dict(np.load(DROP + n + '_fin.npz')) if os.path.exists(DROP + n + '_fin.npz') else {}; m = mine(n); start = {}
         if 'gate' in m: start['gate'] = 1e3 * m['gate']
         if 'release' in m: start['release'] = 1e3 * m['release']
-        start.update({q: g(m[k]) for k, q, g in (('wires', 'wires', float), ('loose', 'decay', lambda v: 100 * v), ('rattle', 'rattle', lambda v: 100 * v)) if k in m}); return r0, 'snare', at, kw, f, start
-    r = load(OUT + n + '.npz'); f = dict(np.load(OUT + n + '_fin.npz')) if os.path.exists(OUT + n + '_fin.npz') else {}; return r, 'muffled kick', 80., dict(at=80., stretch=life(r) if life(r) > 4 else 1.), f, {}
-def export(n, label, folder):
-    r, kind, at, kw, fin, start = opened(n); nk = len(knots(r['n'])); w = kw.get('w'); c = kw.get('click'); f = np.exp(num(r['lf'])); d = np.exp(num(r['ld'])); C = num(r['c']); order = np.argsort(-(C ** 2).sum(1) / d); g = spots(f, r); pad = lambda v: np.pad(v, ((0, 0), (0, max(0, nk - v.shape[1]))), mode='edge')[:, :nk]; G = num(r['G'])
+        start.update({q: g(m[k]) for k, q, g in (('wires', 'wires', float), ('loose', 'decay', lambda v: 100 * v), ('rattle', 'rattle', lambda v: 100 * v)) if k in m}); return r0, kind or 'snare', at, kw, f, start
+    r = load(OUT + n + '.npz'); f = dict(np.load(OUT + n + '_fin.npz')) if os.path.exists(OUT + n + '_fin.npz') else {}; at = 80. if at is None else at; return r, kind or 'muffled kick', at, dict(at=at, stretch=life(r) if life(r) > 4 else 1.), f, {}
+def export(n, label, folder, kind=None, at=None):
+    r, kind, at, kw, fin, start = opened(n, kind, at); nk = len(knots(r['n'])); w = kw.get('w'); c = kw.get('click'); f = np.exp(num(r['lf'])); d = np.exp(num(r['ld'])); C = num(r['c']); order = np.argsort(-(C ** 2).sum(1) / d); g = spots(f, r); pad = lambda v: np.pad(v, ((0, 0), (0, max(0, nk - v.shape[1]))), mode='edge')[:, :nk]; G = num(r['G'])
     if kw.get('typical') is not None: G = G + pad(kw['typical'])
     o = dict(format='BlastTracker drum', version=1, name=label, kind='snare' if 'snare' in kind else 'kick', at=at, stretch=R(kw.get('stretch') or 1.), dur=R((r['n'] - LEAD) / SR), knots=nk,
              tones=[dict(f=R(f[i], 8), d=R(d[i], 6), c=R(C[i], 6), share=R(num(share(r))[i], 6), group=int(g[i]), g=R(G[i])) for i in order], noise=R(num(r['E'])), tau=R(np.exp(num(r['ltau'])), 7), push=R(num(r['push']), 6), bend=dict(lB=R(num(r['lB']), 7), lk=R(num(r['lk']), 7), **(dict(b=R(num(r['b']))) if 'b' in r else {})),

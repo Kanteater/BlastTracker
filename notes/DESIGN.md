@@ -95,12 +95,18 @@ BlastTracker II (libopenmpt). All planned features, with where each one stands:
   else Music/BlastTracker Drums. `research/recipe/export.py <folder> [names]` writes them from the lab.
 - `Source/DrumKnobs.h`: the one list of knobs. Parameters are `lane{n}_x_{id}`; never rename or renumber those.
 - `Source/DrumPanel.h`: the panel at the bottom.
+- `Source/DrumMaker.h`: makes a drum from a lane's sample. A background thread runs `research/recipe/make.py` (one job at a time,
+  marked as `utility` work so REAPER's audio goes first) and reads its `status.json`; the audio thread never waits for it. Work folders: `research/out/recipe/made/`
+  (git-ignored). Cancelling, removing the plugin or closing the host stops the fit. A finished drum goes to the drums folder
+  and onto the lane, unless the lane has another sample by then.
+- A lane keeps its sample under the drum: `Lane::playSample` switches between them.
 - A lane with a drum plays the drum, else its sample. Loading a drum sets the lane's knobs to the drum's own; opening a
   project doesn't. The drum's text is saved in the project.
 - What varies from hit to hit comes from the hit's place: time around, order position, pattern, tick and lane. MIDI notes
   use the song position to 1/48 beat. Hits made while stopped just count up.
 - Tests: `Tests/run_engine_test.sh` (behaviour), `Tests/run_level_test.sh` (after a Release build: load, levels, old
-  projects), `Tests/build_drum_test.sh` with `research/recipe/live_check.py` and `live_check2.py` (against the lab).
+  projects), `Tests/build_drum_test.sh` with `research/recipe/live_check.py` and `live_check2.py` (against the lab). `Tests/run_make_test.sh <kick.wav> <snare.wav>` makes two real drums through the plugin (a few minutes; set
+  `BLASTTRACKER_DRUMS` to a test folder).
 
 ## Bus layout plan
 

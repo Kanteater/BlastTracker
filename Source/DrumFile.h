@@ -25,9 +25,11 @@ constexpr const char* kExtension = ".blastdrum";
 inline bool isDrum (const juce::File& f) { return f.hasFileExtension ("blastdrum"); }
 
 // Where the drums are: the user's folder if it's there, else Music/BlastTracker Drums.
+// (BLASTTRACKER_DRUMS is for the tests, so they never write into the user's folder.)
 inline juce::File folder()
 {
     using F = juce::File;
+    if (const auto test = juce::SystemStats::getEnvironmentVariable ("BLASTTRACKER_DRUMS", {}); test.isNotEmpty()) return F (test);
     const auto dev = F::getSpecialLocation (F::userHomeDirectory).getChildFile ("dev/BlastTracker Drums");
     return dev.isDirectory() ? dev : F::getSpecialLocation (F::userMusicDirectory).getChildFile ("BlastTracker Drums");
 }

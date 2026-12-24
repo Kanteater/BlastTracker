@@ -1,0 +1,204 @@
+#pragma once
+
+// Makes a drum from a sample: runs the lab's fitter (research/recipe/make.py) in the
+// background, one sample after the other, and hands over the finished .blastdrum file.
+// Only works on a computer that has the lab. The plugin never waits for it.
+
+#include <JuceHeader.h>
+#include "Sampler.h"
+
+namespace pt
+{
+class DrumMaker : private juce::Thread, private juce::AsyncUpdater
+{
+public:
+    // What the drum borrows from real ones: how its tone follows the strength, how hits differ.
+    struct Kind { const char* id; const char* name; };
+    static const std::array<Kind, 4>& kinds()
+    {
+        static const std::array<Kind, 4> k { { { "muffled kick", "Kick" }, { "open kick", "Kick, open" }, { "snare", "Snare" }, { "even snare", "Snare, crack stays" } } };
+        return k;
+    }
+
+    struct State
+    {
+        enum What { Idle, Waiting, Working, Failed } what = Idle;
+        float progress = 0;
+        int secondsLeft = -1;      // -1: can't tell yet
+        juce::String text;
+        bool operator== (const State& o) const { return what == o.what && progress == o.progress && secondsLeft == o.secondsLeft && text == o.text; }
+    };
+
+    struct Result { int lane = 0; juce::uint32 ticket = 0; juce::File drum; juce::String note; };
+
+    DrumMaker() : juce::Thread ("Drum maker") {}
+    ~DrumMaker() override { signalThreadShouldExit(); notify(); stopThread (8000); cancelPendingUpdate(); }
+
+    std::function<void (const Result&)> onDone;      // on the message thread
+
+    static juce::File lab()     { return home ("dev/PluginMakin2/PIGTracker/research/recipe"); }
+    static juce::File python()  { return home ("dev/bp-venv/bin/python"); }
+    static bool available()     { return lab().getChildFile ("make.py").existsAsFile() && python().existsAsFile() && home ("dev/modifier-venv/bin/python").existsAsFile(); }
+
+    // ticket: comes back with the result, so the lane can tell whether it still wants it.
+    // Returns what went wrong, or nothing.
+    juce::String make (int lane, juce::uint32 ticket, const SampleData& sample, int kind, int strength)
+    {
+        if (! available()) return "The drum maker isn't on this computer";
+        Job j;
+        j.lane = lane; j.ticket = ticket; j.kind = kinds()[(size_t) juce::jlimit (0, 3, kind)].id; j.strength = juce::jlimit (10, 100, strength);
+        j.name = juce::File::createLegalFileName (sample.name).trim();
+        if (j.name.isEmpty()) j.name = "Drum";
+        j.folder = lab().getSiblingFile ("out").getChildFile ("recipe/made/jobs/" + juce::Uuid().toString());
+        if (! j.folder.createDirectory()) return "Couldn't write to " + j.folder.getFullPathName();
+
+        // Its own copy, so the file can be moved or the lane changed meanwhile.
+        if (sample.file.existsAsFile())
+        {
+            j.sample = j.folder.getChildFile ("sample" + sample.file.getFileExtension());
+            if (! sample.file.copyFileTo (j.sample)) return "Couldn't copy " + sample.file.getFileName();
+        }
+        else
+        {
+            j.sample = j.folder.getChildFile ("sample.wav");
+            std::unique_ptr<juce::OutputStream> os (j.sample.createOutputStream().release());
+            juce::WavAudioFormat wav;
+            auto w = os == nullptr ? nullptr : wav.createWriterFor (os, juce::AudioFormatWriterOptions().withSampleRate (sample.sampleRate)
+                                                                            .withNumChannels (sample.buffer.getNumChannels()).withBitsPerSample (32));
+            if (w == nullptr || ! w->writeFromAudioSampleBuffer (sample.buffer, 0, sample.buffer.getNumSamples())) return "Couldn't write the sample";
+        }
+
+        cancel (lane);
+        {
+            const juce::ScopedLock sl (lock);
+            failed[(size_t) lane].clear();
+            jobs.push_back (j);
+        }
+        if (! isThreadRunning()) startThread (juce::Thread::Priority::low);
+        notify();
+        return {};
+    }
+
+    void cancel (int lane)
+    {
+        const juce::ScopedLock sl (lock);
+        failed[(size_t) lane].clear();
+        for (size_t i = jobs.size(); i-- > 0;)
+            if (jobs[i].lane == lane)
+            {
+                if (jobs[i].started) jobs[i].cancelled = true;       // the thread ends it
+                else { jobs[i].folder.deleteRecursively(); jobs.erase (jobs.begin() + (std::ptrdiff_t) i); }
+            }
+    }
+
+    State state (int lane) const
+    {
+        const juce::ScopedLock sl (lock);
+        for (size_t i = 0; i < jobs.size(); ++i)
+            if (jobs[i].lane == lane && ! jobs[i].cancelled)
+                return jobs[i].started ? now : State { State::Waiting, 0, -1, "Waiting for lane " + juce::String (jobs[0].lane + 1) };
+        if (failed[(size_t) lane].isNotEmpty()) return { State::Failed, 0, -1, failed[(size_t) lane] };
+        return {};
+    }
+
+    bool busy() const { const juce::ScopedLock sl (lock); return ! jobs.empty(); }
+
+private:
+    struct Job
+    {
+        int lane = 0; juce::uint32 ticket = 0;
+        juce::String kind, name; int strength = 80;
+        juce::File folder, sample;
+        bool started = false, cancelled = false;
+    };
+
+    juce::CriticalSection lock;
+    std::deque<Job> jobs;           // the first one is being worked on
+    std::array<juce::String, kMaxLanes> failed;
+    State now;
+    std::vector<Result> results;
+
+    static juce::File home (const char* path) { return juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile (path); }
+
+    void run() override
+    {
+        while (! threadShouldExit())
+        {
+            Job job; bool any = false;
+            {
+                const juce::ScopedLock sl (lock);
+                if (! jobs.empty()) { jobs.front().started = true; job = jobs.front(); any = true; now = { State::Working, 0, -1, "Starting" }; }
+            }
+            if (! any) { wait (-1); continue; }
+
+            Result r { job.lane, job.ticket, {}, {} };
+            const auto error = work (job, r);
+            const bool failedNow = error.isNotEmpty();
+            {
+                const juce::ScopedLock sl (lock);
+                const bool wanted = ! jobs.front().cancelled;
+                jobs.pop_front();
+                if (wanted && failedNow) failed[(size_t) job.lane] = error;
+                if (r.drum != juce::File() && wanted) results.push_back (r);
+            }
+            if (! failedNow) job.folder.deleteRecursively();        // only its own copy of the sample and the progress file; a failed one stays for looking into
+            triggerAsyncUpdate();
+        }
+    }
+
+    bool stopWanted()
+    {
+        if (threadShouldExit()) return true;
+        const juce::ScopedLock sl (lock);
+        return jobs.front().cancelled;
+    }
+
+    // Runs one job to its end. Gives what went wrong, or nothing.
+    juce::String work (const Job& job, Result& r)
+    {
+        const auto drums = drumfile::folder();
+        if (! drums.createDirectory()) return "Couldn't make the folder " + drums.getFullPathName();
+
+        const juce::StringArray args { python().getFullPathName(), lab().getChildFile ("make.py").getFullPathName(), job.sample.getFullPathName(), job.kind,
+                                       juce::String (job.strength), job.name, drums.getFullPathName(), job.folder.getFullPathName() };
+        juce::ChildProcess p;
+        if (! p.start (args, 0)) return "Couldn't start the drum maker";
+
+        const auto status = job.folder.getChildFile ("status.json");
+        while (p.isRunning())
+        {
+            if (stopWanted())
+            {
+                job.folder.getChildFile ("cancel").create();        // it stops its helpers first, then itself
+                for (int i = 0; i < 60 && p.isRunning(); ++i) juce::Thread::sleep (100);
+                if (p.isRunning()) p.kill();
+                return {};
+            }
+            const auto j = juce::JSON::parse (status.loadFileAsString());
+            if (j.isObject())
+            {
+                const juce::ScopedLock sl (lock);
+                now = { State::Working, (float) (double) j["progress"], j["left"].isVoid() ? -1 : (int) j["left"], j["text"].toString() };
+            }
+            wait (250);
+        }
+
+        const auto j = juce::JSON::parse (status.loadFileAsString());
+        if (const auto e = j["error"].toString(); e.isNotEmpty()) return e;
+        if (j["stopped"]) return {};
+        const juce::File drum (j["done"].toString());
+        if (j["done"].toString().isEmpty() || ! drum.existsAsFile()) return "The drum maker stopped without a result. Its notes are in " + job.folder.getFullPathName();
+        r.drum = drum; r.note = j["note"].toString();
+        return {};
+    }
+
+    void handleAsyncUpdate() override
+    {
+        std::vector<Result> done;
+        { const juce::ScopedLock sl (lock); done.swap (results); }
+        for (auto& r : done) if (onDone) onDone (r);
+    }
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (DrumMaker)
+};
+} // namespace pt

@@ -18,17 +18,19 @@ velocity like a real drum. Harder hits don't just get louder, they change tone, 
 ## 1. The sound engine
 
 Every sound is a **recipe**: tones, noise and a strike, plus instructions for how they change over time. Your sample is
-only what the recipe is matched to. It isn't played back. The engine now plays live in the plugin; making a new recipe
-from a sample still happens in the lab.
+only what the recipe is matched to. It isn't played back. Playing it and making it from a
+sample both happen in the plugin.
 
 ### Getting a sound in
 
 | Feature | What it does | Status |
 |---|---|---|
-| Drop in one sample | One hit is enough. The computer builds a recipe that matches it, in about half a minute to two and a half minutes for a kick, three to five for a snare | Works in the lab |
-| "What kind of drum is this?" | You pick the behavior it borrows: muffled kick, open kick, and two kinds of snare so far (the crack fades on soft hits, or it stays) | Works in the lab (snares: Built, not heard) |
-| "How hard was this hit?" | Where your sample sits in the velocity range, usually about 80%. The engine works out softer *and* harder hits from there | Works in the lab |
-| Reads old samples | Spots flat, clipped tops by itself. The old sample rate is read too, if the raw tracker sample is there | Works in the lab |
+| Drop in one sample | One hit is enough. Drop it on a lane, press "Make a drum", and the computer builds a recipe that matches it in the background: about a minute for a short sound, up to five or so for a real snare or a long boom, more when the computer is busy | In the plugin |
+| "What kind of drum is this?" | You pick the behavior it borrows: kick (muffled), open kick, and two kinds of snare (the crack fades on soft hits, or it stays) | In the plugin |
+| "How hard was this hit?" | Where your sample sits in the velocity range, usually about 80%. The engine works out softer *and* harder hits from there | In the plugin |
+| Reads old samples | Spots flat, clipped tops by itself and sets the Clipping knob. The old sample rate is read too, but only in the lab, from the tracker file itself | In the plugin, except the old sample rate |
+| **Drum or sample** | Switch a lane between the finished drum and the sample it came from, to compare them | In the plugin |
+| **Straight from a tracker file** | Drop an .it file on a lane and pick one of its samples | Idea |
 | More drum types | More kinds of snare first, then toms, hats and cymbals | Agreed for snares, Idea for the rest |
 | Save and load recipes | Drum files (`.blastdrum`) in `~/dev/BlastTracker Drums`: pick one per lane, drop one in, or save your own version with its knobs. A project keeps its own copy | In the plugin |
 
@@ -132,7 +134,8 @@ libopenmpt and reuses this plugin's pattern editor. The drum machine stays simpl
 1. ~~Snares~~, ~~the engine in the plugin~~, ~~knobs and lane pages~~: done on 24 December 2026. The live engine was checked
    against the lab: the same waves, noise and variation. Eight drums on every 16th at 120 BPM, all ringing over each other, take
    about 4 % of one processor core.
-2. **Make recipes from inside the plugin**: drop in a sample, let it work in the background, get the drum with its knobs.
+2. ~~Make recipes from inside the plugin~~: done the same day. It runs the lab's fitter in the background, so it needs this
+   computer's lab folder and Python. That's fine for now, but a released version would need the fitter built in.
 3. **The rest of the drum machine list.**
 4. **Toms, hats and cymbals.** Cymbals will probably be the hardest: long, dense and noisy.
 

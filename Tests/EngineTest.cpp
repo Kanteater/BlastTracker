@@ -232,6 +232,10 @@ static void drumTests()
       b = play (q, h2, 4 * beat, { 512 });
       check (q.lane (0).drum != nullptr && q.lane (0).name == p.lane (0).name && apart (a, b, 0, 0, (int) a.size()) < -100, "a saved project comes back with the same drums, knobs and sound ("
              + juce::String (apart (a, b, 0, 0, (int) a.size()), 0) + " dB apart, " + juce::String (mb.getSize() / 1024) + " KB)");
+      { p.loadLaneSample (6, wav()); p.loadLaneDrum (6, snare); p.compareLane (6, true); juce::MemoryBlock m2; p.getStateInformation (m2);
+        auto cHeap = std::make_unique<PIGTrackerAudioProcessor>(); cHeap->setStateInformation (m2.getData(), (int) m2.getSize());
+        const bool sampleOn = cHeap->lane (6).playSample && cHeap->lane (6).drum != nullptr && cHeap->lane (6).name == p.lane (6).sample->name; cHeap->compareLane (6, false);
+        check (sampleOn && cHeap->lane (6).playingDrum() != nullptr && cHeap->lane (6).name == p.lane (6).drum->name, "a lane set to its sample is saved that way, and the drum is still there"); }
       const auto out = wav().getSiblingFile ("Test drum.blastdrum");
       check (p.saveLaneDrum (0, out) && q.loadLaneDrum (4, out) && std::abs (q.params.getRawParameterValue (PIGTrackerAudioProcessor::knobParamId (4, K::Tune))->load() + 3.5f) < .02f
              && q.lane (4).name == "Test drum" && q.lane (4).drum->start.size() == 2, "\"Save as\" keeps the knobs");

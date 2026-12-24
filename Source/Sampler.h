@@ -28,6 +28,10 @@ struct Lane
     int chokeGroup = 0;                // 0 = none
     std::unique_ptr<SampleData> sample;
     std::unique_ptr<DrumData> drum;    // if there is one, the lane plays it instead of the sample
+    bool playSample = false;           // unless this is on, to compare the two
+    juce::uint32 sampleTicket = 0;     // changes with every new sample
+
+    const DrumData* playingDrum() const { return playSample ? nullptr : drum.get(); }
 };
 
 struct Trigger

@@ -97,10 +97,30 @@ bool LaneStrip::isInterestedInFileDrag (const juce::StringArray& files)
 void LaneStrip::filesDropped (const juce::StringArray& files, int, int)
 {
     dropHover = false;
-    const juce::File f (files[0]);
-    if (pt::drumfile::isDrum (f)) proc.loadLaneDrum (lane, f); else proc.loadLaneSample (lane, f);
+    load (juce::File (files[0]));
+}
+
+void LaneStrip::load (const juce::File& f)
+{
+    const bool ok = pt::drumfile::isDrum (f) ? proc.loadLaneDrum (lane, f) : proc.loadLaneSample (lane, f);
+    if (onMessage) onMessage (ok ? juce::String() : "Couldn't read " + f.getFileName());
     refresh();
     if (onSelect) onSelect (lane);
+}
+
+void LaneStrip::tick()
+{
+    const auto s = proc.makerState (lane);
+    const float now = s.what == pt::DrumMaker::State::Working ? s.progress : s.what == pt::DrumMaker::State::Waiting ? 0.0f : -1.0f;
+    if (now != making) { making = now; repaint(); }
+}
+
+void LaneStrip::paintOverChildren (juce::Graphics& g)
+{
+    if (making < 0) return;
+    const auto r = nameButton.getBounds().reduced (4, 0).removeFromBottom (4).toFloat();
+    g.setColour (C::outside); g.fillRect (r);
+    g.setColour (C::accent);  g.fillRect (r.withWidth (r.getWidth() * making));
 }
 
 void LaneStrip::showMenu()
@@ -138,7 +158,7 @@ void LaneStrip::showMenu()
                                     [safe] (const juce::FileChooser& fc)
         {
             if (safe == nullptr || fc.getResult() == juce::File()) return;
-            safe->proc.loadLaneSample (safe->lane, fc.getResult());
+            safe->load (fc.getResult());
             safe->refresh();
         });
     });
@@ -292,6 +312,7 @@ PIGTrackerAudioProcessorEditor::PIGTrackerAudioProcessorEditor (PIGTrackerAudioP
     {
         auto* strip = strips.add (new LaneStrip (proc, l));
         strip->onSelect = [this] (int lane) { selectLane (lane); };
+        strip->onMessage = [this] (const juce::String& t) { statusLabel.setText (t, juce::dontSendNotification); };
         addAndMakeVisible (strip);
     }
     stepView.onLaneClicked = [this] (int lane) { selectLane (lane); };
@@ -304,6 +325,7 @@ PIGTrackerAudioProcessorEditor::PIGTrackerAudioProcessorEditor (PIGTrackerAudioP
     drumTab.onClick = [this] { const int before = panelHeight(); proc.panelOpen = drumTab.getToggleState(); fitPanel (before); };
     drumPanel.onResize = [this] { fitPanel (panelShown); };
     drumPanel.onMessage = [this] (const juce::String& t) { statusLabel.setText (t, juce::dontSendNotification); };
+    proc.onMakerMessage = drumPanel.onMessage;
 
     refreshPatternControls();
     refreshEntrySettings();
@@ -321,6 +343,7 @@ PIGTrackerAudioProcessorEditor::PIGTrackerAudioProcessorEditor (PIGTrackerAudioP
 
 PIGTrackerAudioProcessorEditor::~PIGTrackerAudioProcessorEditor()
 {
+    proc.onMakerMessage = nullptr;
     setLookAndFeel (nullptr);
 }
 
@@ -467,6 +490,9 @@ void PIGTrackerAudioProcessorEditor::timerCallback()
         if (panelHeight() != panelShown) fitPanel (panelShown); else drumPanel.refresh();
         refreshPatternControls();
     }
+
+    drumPanel.tick();
+    for (auto* s : strips) s->tick();
 
     // In the tracker the knobs follow the cursor.
     if (proc.viewMode == 1 && trackerView.getCursorLane() != trackerLane) { trackerLane = trackerView.getCursorLane(); selectLane (trackerLane); }

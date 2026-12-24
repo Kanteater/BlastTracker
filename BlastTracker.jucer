@@ -26,6 +26,7 @@
       <FILE id="PtSrcD" name="DrumFile.h" compile="0" resource="0" file="Source/DrumFile.h"/>
       <FILE id="PtSrcE" name="DrumKnobs.h" compile="0" resource="0" file="Source/DrumKnobs.h"/>
       <FILE id="PtSrcF" name="DrumPanel.h" compile="0" resource="0" file="Source/DrumPanel.h"/>
+      <FILE id="DrMk01" name="DrumMaker.h" compile="0" resource="0" file="Source/DrumMaker.h"/>
     </GROUP>
   </MAINGROUP>
   <MODULES>

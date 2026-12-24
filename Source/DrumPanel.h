@@ -1,7 +1,8 @@
 #pragma once
 
 // The knobs of the selected lane, along the bottom of the window. Ten main ones;
-// "More" opens the rest. A lane that plays a sample has none: it shows how to get them.
+// "More" opens the rest. A lane that plays a sample has none: there you can choose a
+// drum, or have one made from the sample.
 
 #include <JuceHeader.h>
 #include "PluginProcessor.h"
@@ -29,13 +30,28 @@ public:
             s->setColour (juce::Slider::textBoxTextColourId, pt::colours::text);
             addChildComponent (s);
         }
-        for (auto* b : { &prev, &next, &name, &soft, &medium, &hard, &reset, &save, &more, &choose }) addAndMakeVisible (b);
+        for (auto* b : { &prev, &next, &name, &soft, &medium, &hard, &reset, &save, &more, &choose, &makeIt, &stop, &compare }) addAndMakeVisible (b);
         prev.setTooltip ("The drum before this one in its folder"); next.setTooltip ("The next drum in its folder");
         name.setTooltip ("Choose a drum");
         soft.setTooltip ("Hear a hit at 30 %"); medium.setTooltip ("Hear a hit at 70 %"); hard.setTooltip ("Hear a hit at 100 %");
         reset.setTooltip ("Put every knob back to where this drum starts");
         save.setTooltip ("Save this drum with the knobs as they are now");
         more.setTooltip ("Show the other knobs");
+        makeIt.setTooltip ("Work out a drum with knobs from this sample. It takes a few minutes in the background; you can keep playing");
+        makeIt.setColour (juce::TextButton::buttonColourId, pt::colours::barRow.brighter (0.3f));
+        stop.setTooltip ("Stop making this drum");
+        compare.setTooltip ("Switch between the drum and the lane's sample, to compare them");
+        for (int i = 0; i < 4; ++i) kind.addItem (pt::DrumMaker::kinds()[(size_t) i].name, i + 1);
+        kind.setTooltip ("What the drum behaves like: how its tone follows the strength, and how much hits differ. For a sound that is neither, try both. "
+                         "\"Crack stays\": soft hits keep their crack instead of losing it");
+        strength.setRange (10, 100, 5);
+        strength.setValue (80, juce::dontSendNotification);
+        strength.setDoubleClickReturnValue (true, 80);
+        strength.setSliderStyle (juce::Slider::LinearBar);
+        strength.setTextValueSuffix (" %");
+        strength.setColour (juce::Slider::trackColourId, pt::colours::beatRow.brighter (0.2f));
+        strength.setTooltip ("How hard the hit in this sample was. The softer and harder ones are worked out from there. Most samples are fairly hard hits: 80 %");
+        addAndMakeVisible (kind); addAndMakeVisible (strength);
         more.setClickingTogglesState (true);
         more.setColour (juce::TextButton::buttonOnColourId, pt::colours::barRow.brighter (0.3f));
         prev.onClick   = [this] { step (-1); };
@@ -47,6 +63,14 @@ public:
         hard.onClick   = [this] { proc.hitLane (lane(), 64); };
         reset.onClick  = [this] { proc.resetLaneDrum (lane()); };
         save.onClick   = [this] { saveAs(); };
+        makeIt.onClick = [this]
+        {
+            const auto error = proc.makeLaneDrum (lane(), kind.getSelectedId() - 1, (int) strength.getValue());
+            if (error.isNotEmpty() && onMessage) onMessage (error);
+            tick();
+        };
+        stop.onClick    = [this] { proc.cancelLaneDrum (lane()); tick(); };
+        compare.onClick = [this] { proc.compareLane (lane(), ! proc.lane (lane()).playSample); refresh(); };
         more.onClick   = [this] { proc.panelMore = more.getToggleState(); refresh(); if (onResize) onResize(); };
         refresh();
     }
@@ -62,7 +86,15 @@ public:
     void refresh()
     {
         const auto& ln = proc.lane (lane());
-        const bool drum = ln.drum != nullptr;
+        const bool drum = ln.playingDrum() != nullptr;
+        if (shownLane != lane() || shownSample != ln.sampleTicket)          // another sample: guess what it is
+        {
+            shownSample = ln.sampleTicket;
+            const auto n = ln.sample != nullptr ? ln.sample->name : ln.name;
+            const bool snare = n.containsIgnoreCase ("sn") || n.containsIgnoreCase ("clap") || n.containsIgnoreCase ("rim")
+                               || (lane() == 1 && ! n.containsIgnoreCase ("kick") && ! n.containsIgnoreCase ("bd"));
+            kind.setSelectedId (snare ? 3 : 1, juce::dontSendNotification);
+        }
         if (shownLane != lane() || attached != drum) { detach(); shownLane = lane(); if (drum) attach(); attached = drum; }
         name.setButtonText (ln.name);
         more.setToggleState (proc.panelMore, juce::dontSendNotification);
@@ -78,6 +110,20 @@ public:
         for (auto* b : switches) b->setVisible (drum && proc.panelMore);
         for (auto* b : { &reset, &save }) b->setEnabled (drum);
         choose.setVisible (! drum);
+        compare.setVisible (ln.drum != nullptr && ln.sample != nullptr && ln.sample->builtIn < 0);
+        compare.setButtonText (ln.playSample ? "Hear the drum" : "Hear the sample");
+        making = proc.makerState (lane());
+        layMaker();
+        repaint();
+    }
+
+    // Called a few times a second: shows how the making goes.
+    void tick()
+    {
+        const auto now = proc.makerState (lane());
+        if (now == making) return;
+        making = now;
+        layMaker();
         repaint();
     }
 
@@ -123,13 +169,9 @@ public:
         g.setFont (juce::FontOptions (13.0f));
         g.setColour (C::dimText);
         g.drawText ("Lane " + juce::String (lane() + 1), 14, 8, 60, 18, juce::Justification::centredLeft);
-        g.drawText ("Hit", 14, 62, 30, 20, juce::Justification::centredLeft);
-        if (ln.drum == nullptr)
-        {
-            g.drawText ("This lane plays a sample. Choose a drum to shape it with knobs.", choose.getBounds().translated (choose.getWidth() + 12, 0).withWidth (520),
-                        juce::Justification::centredLeft);
-            return;
-        }
+        g.drawText ("Hit", 14, 60, 30, 20, juce::Justification::centredLeft);
+        if (ln.playingDrum() == nullptr) { paintMaker (g); return; }
+        paintProgress (g, { 0, getHeight() - 3, getWidth(), 3 });
         g.setColour (C::text);
         for (int k = 0; k < knobs.size(); ++k)
             if (knobs[k]->isVisible())
@@ -152,9 +194,14 @@ public:
         soft.setBounds (c.removeFromLeft (w).reduced (1, 2)); medium.setBounds (c.removeFromLeft (w).reduced (1, 2)); hard.setBounds (c.reduced (1, 2));
         auto d = left.removeFromTop (26);
         reset.setBounds (d.removeFromLeft (d.getWidth() / 2).reduced (1, 2)); save.setBounds (d.reduced (1, 2));
+        compare.setBounds (left.removeFromTop (26).reduced (1, 2));
 
         auto right = getLocalBounds().withTrimmedTop (4).withTrimmedLeft (kLeft + 26).withTrimmedRight (8);
-        choose.setBounds (right.getX(), 40, 130, 28);
+        choose.setBounds (right.getX(), 16, 130, 28);
+        kind.setBounds (right.getX(), 62, 160, 26);
+        strength.setBounds (kind.getRight() + 74, 62, 90, 26);
+        makeIt.setBounds (strength.getRight() + 12, 62, 100, 26);
+        stop.setBounds (right.getX() + 420, 62, 60, 26);
         auto lay = [this] (juce::Rectangle<int> row, int from, int to)
         {
             row.removeFromTop (18);
@@ -181,11 +228,16 @@ public:
     void filesDropped (const juce::StringArray& f, int, int) override { dropHover = false; load (juce::File (f[0])); }
 
 private:
-    static constexpr int kRow = 118, kSwitches = 32, kLeft = 216;
+    static constexpr int kRow = 138, kSwitches = 32, kLeft = 216;
 
     PIGTrackerAudioProcessor& proc;
     juce::TextButton prev { "<" }, next { ">" }, name, soft { "Soft" }, medium { "Medium" }, hard { "Hard" },
-                     reset { "As made" }, save { "Save as..." }, more { "More" }, choose { "Choose a drum..." };
+                     reset { "As made" }, save { "Save as..." }, more { "More" }, choose { "Choose a drum..." },
+                     makeIt { "Make a drum" }, stop { "Stop" }, compare;
+    juce::ComboBox kind;
+    juce::Slider strength;
+    pt::DrumMaker::State making;
+    juce::uint32 shownSample = 0;
     juce::OwnedArray<juce::Slider> knobs;
     juce::OwnedArray<juce::ToggleButton> switches;
     juce::OwnedArray<juce::AudioProcessorValueTreeState::SliderAttachment> knobA;
@@ -195,6 +247,49 @@ private:
     bool attached = false, dropHover = false;
 
     int lane() const { return juce::jlimit (0, proc.numLanes() - 1, proc.selectedLane); }
+
+    bool working() const { return making.what == pt::DrumMaker::State::Working || making.what == pt::DrumMaker::State::Waiting; }
+
+    void layMaker()
+    {
+        const bool here = proc.lane (lane()).playingDrum() == nullptr && pt::DrumMaker::available();
+        for (auto* c : std::initializer_list<juce::Component*> { &kind, &strength, &makeIt }) c->setVisible (here && ! working());
+        stop.setVisible (here && working());
+    }
+
+    void paintProgress (juce::Graphics& g, juce::Rectangle<int> r)
+    {
+        if (making.what != pt::DrumMaker::State::Working) return;
+        g.setColour (pt::colours::outside); g.fillRect (r);
+        g.setColour (pt::colours::accent);  g.fillRect (r.withWidth (juce::roundToInt ((float) r.getWidth() * making.progress)));
+    }
+
+    void paintMaker (juce::Graphics& g)
+    {
+        namespace C = pt::colours;
+        const int x = choose.getX();
+        g.setColour (C::dimText);
+        g.drawText (working() ? "This lane plays its sample until the drum is ready." : pt::DrumMaker::available() ? "This lane plays a sample. Choose a drum with knobs, or make one from the sample:" : "This lane plays a sample. Choose a drum to shape it with knobs.",
+                    choose.getRight() + 12, choose.getY(), 620, choose.getHeight(), juce::Justification::centredLeft);
+        if (! pt::DrumMaker::available()) return;
+        if (! working())
+        {
+            g.drawText ("struck at", kind.getRight() + 8, kind.getY(), 62, kind.getHeight(), juce::Justification::centred);
+            if (making.what == pt::DrumMaker::State::Failed)
+            {
+                g.setColour (juce::Colours::orangered);
+                g.drawFittedText (making.text, x, 94, getWidth() - x - 12, 34, juce::Justification::topLeft, 2);
+            }
+            return;
+        }
+        juce::String t = making.text;
+        if (const int s = making.secondsLeft; s >= 0) t << (s > 90 ? ", about " + juce::String ((s + 30) / 60) + " minutes left" : s > 45 ? juce::String (", about a minute left") : juce::String (", less than a minute left"));
+        g.setColour (C::text);
+        g.drawText (t, x, 58, 410, 16, juce::Justification::centredLeft);
+        paintProgress (g, { x, 78, 410, 8 });
+        g.setColour (C::dimText);
+        g.drawText ("You can keep playing, or start another one. The lane switches to the drum when it's done.", x, 94, 600, 16, juce::Justification::centredLeft);
+    }
 
     void detach() { knobA.clear(); switchA.clear(); }
 
