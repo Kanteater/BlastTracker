@@ -50,7 +50,8 @@ A clipped sample needed two extra rules for hits above its own spot (`anykick.ha
 The peak stays at the ceiling from about 60% up, so the hardest hits get denser and brighter, not louder. If accents should stand out more, that is the plugin's separate volume curve.
 
 ## Third use: DEMON.IT sample 1, the first clipped sample it had never seen
-A synth kick in 808 style (the user's words), 8 bit, 11163 Hz, 0.29 s, **63% of it at the ceiling** (nearly a square wave), pitch falling slowly from about 300 to 33 Hz. Exported with `itkick.py` (now reads packed samples too). Page: `research/listen/DEMON kick placed at 80 percent.html`. **User's verdict: pending.**
+A synth kick in 808 style (the user's words), 8 bit, 11163 Hz, 0.29 s, **63% of it at the ceiling** (nearly a square wave), pitch falling slowly from about 300 to 33 Hz. Exported with `itkick.py` (now reads packed samples too). Page: `research/listen/DEMON kick placed at 80 percent.html`. **User's verdict:** "the end result is extremly close to the sample", but concerned about new rules for every sample. Fixed or shrinking pitch drop: not answered yet.
+Next test kicks: ordinary ones, which the user is looking for. DEMON sample 39 is out: "super quirky", warbly trail at the end, no way to say what success would sound like.
 `SKIP_PAGE=1 AT=80 CRUSH="11163 8" bash anysound.sh ../out/jmind/01_demon_kick_C-5_no_interp.wav demon 0 clip x`; the version with a fixed drop: `anykick.py one demon_one muffled at80fix 1 4.2 .5 0`, then `crush_fit.py`.
 
 **Untouched it failed:** 58% of the thump unexplained (JMIND 15%), wrong pitch, no boom. (That run is kept in `out/kicks/asis/`.) Five hidden assumptions from earlier kicks, each replaced by a rule that reads the sample. JMIND's layers and its 80% copy rebuild to exactly the same sound with all of them in (difference 0.0), except the first: new JMIND runs would now start from their own guesses (12% unexplained instead of 15%).
