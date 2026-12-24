@@ -14,7 +14,9 @@ def naked(code):
     return o
 def sm(): return [(p, int(os.path.basename(p)[:2]), int(re.search(r'RR(\d+)', p).group(1))) for p in glob.glob(f'{KITS}/SMDrums/Samples/SMDrum Stereo (Samples)/Kik_Stereo/RR*/*.wav')]
 class Sets(dict):
-    def __missing__(s, name): return lambda: [(os.path.join(HERE, '..', 'out', 'one', name[:-2] + '.wav'), 1, 0)]          # a single sound prepared by onesample.py: one strength, one take
+    def __missing__(s, name):
+        if '+' in name: return s[name.split('+')[0] + '24']          # hqrock+x24 = the recordings of hqrock24 under another name, for experiments that must not overwrite the first copy
+        return lambda: [(os.path.join(HERE, '..', 'out', 'one', name[:-2] + '.wav'), 1, 0)]          # a single sound prepared by onesample.py: one strength, one take
 SETS = Sets(anechoic=lambda: anech('BD_REG'), anechoic_damped=lambda: anech('BD_DAMP'), rusty24=lambda: vlrr('BigRustyDrums/Samples/kick_24/kick/kick/k_vl*.flac'),
             rusty24_open=lambda: vlrr('BigRustyDrums/Samples/kick_24_nodamp/kick/kick/*vl*.flac'),     # rusty24 is the DAMPENED drum, this is the same drum undampened
             unruly20=lambda: vlrr('UnrulyDrums/Samples/k20/in/**/kick_clean_vl*.flac'), unruly20_out=lambda: vlrr('UnrulyDrums/Samples/k20/out/**/kick_clean_vl*.flac'),

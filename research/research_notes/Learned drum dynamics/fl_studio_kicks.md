@@ -46,3 +46,28 @@ What it says:
 4. Learning from a middle hit beats learning from the hardest.
 5. Hard hits: the real 200-400 Hz knock grows more than guessed (7 dB short at hit 8, when learned from hit 6).
 6. **Soft hits really do boom longer, the guesses don't.** Lows at 100-250 ms against the first 60 ms, hits 1-8: real -18 -27 -30 -30 -29 -33 -32 -34 dB, guess -38 -37 -37 -36 -35 -36 -36 -36. The matching only looks at the first 110 ms, so nothing corrects this. Seen in all five measured kicks too (the ring's share shrinks on hard hits). One kit so far: check it on the next ones before changing anything.
+
+### User's verdict on HQ Rock (23 Dec 2026)
+"overall, not bad for a plug-and-play", but the copy has "significant less low resonance, or rather it's resonance sounds like it's TOO low in terms of pitch, with less midbass ringing. that is very noticeable on the quiet hits when the real drum is much darker, but it's audible all the way up." Asked for 100% to 100%.
+
+The measurements agree. Ring 110-350 ms after the hit, dB against the first 60 ms, copy at the velocity it learned from (`kit_check.py` only looks at the first 110 ms and misses all of this):
+
+| | 60-90 Hz | 90-130 | 130-200 | centre of the ring |
+|---|---|---|---|---|
+| hit 6, real | -41 | -43 | -41 | 97 Hz |
+| 8 ring tones, normal variation (what the user heard) | -43 | -45 | -49 | 87 |
+| 24 ring tones, normal variation | -42 | -44 | -42 | 97 |
+| 24 ring tones, no variation | -40 | -43 | -42 | 96 |
+| hit 8, real | -43 | -41 | -39 | 121 Hz |
+| 8 ring tones, normal variation | -44 | -45 | -43 | 140 |
+| 24 ring tones, normal variation | -43 | -44 | -43 | 122 |
+| 24 ring tones, no variation | -42 | -41 | -39 | 119 |
+
+(With variation = the typical hit, median of 24.)
+
+Three causes, none special to this kick:
+1. **Too few tones for the low ring.** A single hit gets 8 (`ringany.py`, `BANDS`); 35-37% of the ring stays unexplained, with 24 tones 2-3%. The missing ones here were 137 and 110 Hz. `LOWTONES=24` in the environment tries more; the default is still 8.
+2. **The variation makes most hits lose ring.** It moves the low ring up and down so that the AVERAGE power is right, but then the typical hit is 1-4 dB too quiet and a few ring loudly.
+3. **Soft hits need a longer boom, which one hard hit can't show.** Hit 2, 70-160 ms, 25-60 Hz: the guess is 13-20 dB too quiet. Not fixed by 1 or 2; more tones even make the soft guesses slightly too high in pitch.
+
+Page: `research/listen/HQ Rock kick, 100 to 100 percent.html`, with an extra copy (24 tones, no variation). User's verdict: pending. 24 tones leave the first 110 ms as good as before (3.6 / 0.7 dB at hit 8), but other kicks haven't been tried with it.

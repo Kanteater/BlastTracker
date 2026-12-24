@@ -1,21 +1,21 @@
 """Listening page for kit_check.py: every real hit of a kit next to the guess made from ONE of them.
-python kit_guess_page.py <drum> <hit learned from> <copy name> <title> "<name of the kit>"          hits evenly spread up to 100%"""
+python kit_guess_page.py <drum> <hit learned from> <copy name> <title> "<name of the kit>" ["<name of a second copy, e.g. hqrock+r24>=<its label>" [its hit-to-hit variation, 1 = normal, 0 = none]]          hits evenly spread up to 100%"""
 import os, io, re, sys, json, base64, numpy as np, soundfile as sf, kicks, noise as nz, anykick as ak
 from slap import kweight
 from place_check import real, first
 HERE = os.path.dirname(os.path.abspath(__file__)); L_ = HERE + '/../listen/'; SR = nz.SR; N = int(.6 * SR); drum, l0, out, title, kit = sys.argv[1], int(sys.argv[2]), *sys.argv[3:6]
-L = sorted({p[1] for p in kicks.SETS[drum + '24']()}); PC = {l: 100 * (k + 1) / len(L) for k, l in enumerate(L)}; s, v, _ = ak.load(f'{drum}_L{l0}_one_{out}'); C = ['Real', 'Guess', f'Hit {l0}, only turned up or down']; one = real(drum, l0)[-1][0]
+L = sorted({p[1] for p in kicks.SETS[drum + '24']()}); PC = {l: 100 * (k + 1) / len(L) for k, l in enumerate(L)}; s, v, _ = ak.load(f'{drum}_L{l0}_one_{out}'); X2 = sys.argv[6].split('=') if len(sys.argv) > 6 else None; V2 = float(sys.argv[7]) if len(sys.argv) > 7 else 1.; C = ['Real', 'Guess', f'Hit {l0}, only turned up or down'] + ([X2[1]] if X2 else []); s2, v2 = ak.load(f'{X2[0]}_L{l0}_one_{out}')[:2] if X2 else (None, None); one = real(drum, l0)[-1][0]
 def fade(y): y = np.r_[np.roll(y, int(nz.LEAD * SR) - first(y)), np.zeros(N)][:N].copy(); y[-6000:] *= np.linspace(1, 0, 6000) ** 2; y[:60] *= np.linspace(0, 1, 60); return y
-def clip(k, l, seed): return fade(real(drum, l)[-1][0] if k == 0 else ak.hit(s, v, -17. - .21 * (100 - PC[l]), np.random.default_rng(seed), 1., .6) if k == 1 else one)
+def clip(k, l, seed): return fade(real(drum, l)[-1][0] if k == 0 else ak.hit(s2, v2, -17. - .21 * (100 - PC[l]), np.random.default_rng(seed), V2, .6) if k == 3 else ak.hit(s, v, -17. - .21 * (100 - PC[l]), np.random.default_rng(seed), 1., .6) if k == 1 else one)
 def b64(y): b = io.BytesIO(); sf.write(b, y, SR, 'PCM_16', format='WAV'); return base64.b64encode(b.getvalue()).decode()
-R = {l: clip(0, l, 0) for l in L}; loud = {l: np.mean([kweight(clip(1, l, q)) for q in range(4)]) for l in L}          # one volume for all three: as loud as the guess at that velocity
+R = {l: clip(0, l, 0) for l in L}; loud = {l: np.mean([kweight(clip(1, l, q)) for q in range(4)]) for l in L}          # one volume for all of them: as loud as the guess at that velocity
 X = []; W = []
-for k in range(3):
+for k in range(len(C)):
     for l in reversed(L): X += [clip(k, l, 40 + l), clip(k, l, 80 + l)]; W += [l, l]
 kw = np.array([kweight(x) for x in X]); pk = np.array([np.abs(x).max() for x in X]); same = pk / kw; nat = pk * np.array([loud[l] for l in W]) / kw; A = dict(all=dict(wav=b64(np.concatenate([x / p * .95 for x, p in zip(X, pk)])), same=[round(float(z), 5) for z in same / same.max()], nat=[round(float(z), 5) for z in nat / nat.max()], n=len(X)))
 def loop(step, hits, n):
     o = []
-    for k in range(3):
+    for k in range(len(C)):
         y = np.zeros(int(n * step * SR) + 2 * N)
         for i, (p, l) in enumerate(hits): x = clip(k, l, 300 + i); j = int(p * step * SR); y[j:j + N] += x / kweight(x) * loud[l]
         m = int(n * step * SR); y[:2 * N] += y[m:m + 2 * N]; o.append(y[:m])
@@ -27,7 +27,7 @@ body = f'''<h1>{title}</h1><p class="u">BlastTracker. Use headphones.</p>
 <p><b>{kit}.</b> The system heard only hit {l0} and was told "muffled kick, {PC[l0]:.0f}%". Everything under Guess comes from that one hit.</p>
 <h2>1. Soft to hard</h2><div class="card" id="run"></div>
 <h2>2. Hit by hit</h2><p>Each button plays two hits. The real one is one recording played twice. <label><input type="radio" name="g" value="same" checked> Same loudness</label><label><input type="radio" name="g" value="nat"> Natural loudness</label></p><div class="card" id="by"></div>
-<h2>3. Switch while it plays</h2><p>Kick only, mixed velocities, the same volume for all three.</p>
+<h2>3. Switch while it plays</h2><p>Kick only, mixed velocities, the same volume for all of them.</p>
 <div class="card"><div class="row"><b>Pattern</b><button data-l="beat">Slow beat</button><button data-l="double">Fast double kick</button><button id="halt">Stop</button></div><div class="row" id="which" role="group" aria-label="Which kick you hear"><b>You hear</b>{"".join(f'<button data-w="{i}" aria-pressed="{str(i == 0).lower()}"{" class=pick" if i == 0 else ""}>{q}</button>' for i, q in enumerate(C))}</div></div>
 '''
 src = open(HERE + '/velocity_page.py').read(); live = src[src.index('let hear=0'):src.index("'''\nhtml = head")]
