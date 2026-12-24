@@ -26,7 +26,7 @@ So the wires ring much longer on hard hits, at least without a room around them.
 3. Variation is a must, above all on snares. New for the engine: every overtone varies on its own while the main note stays steady. Today neighbors in a band move together.
 4. Deterministic by default: the same performance on every play and render (details in `notes/FEATURES.md`).
 
-## Built (24 December 2026), waiting for the user's ears
+## Built (24 December 2026)
 Pages: `listen/Snares from recipes.html`, `listen/Snare wires and knobs.html` (`recipe/snares.py` -> `fits.sh` -> `snare_render.py` -> `snare_page.py`).
 
 **Four snares, each fitted from one hit, the fitter unchanged.** Average miss by band and moment: birch 1.1 dB, Naked Drums 1.2, SM Drums 1.4, echo-free 1.4.
@@ -54,6 +54,24 @@ So no setting foretells a given snare much better than volume alone: snares diff
 
 **Hit to hit** (`vary_check.py`, spread between equal hits, dB: real / recipe). Main note 0.2-0.5 / 0.4-0.8. Single overtones 0.7-5.6 / 1.8-3.9. Wires 0.3-0.6 / 0.4-0.9. Their fade, dB/s: 6-16 / 5-18. Overtones close together move as one, others on their own.
 
+## First verdict and two fixes (24 December 2026)
+The user: "the snares sound almost exactly like the real thing, and the dynamics are very believable". But the echo-free recipe sounded grainy or distorted, worst in beats, and the overtones of the echo-free and birch snares rang too loud on quieter hits. Both were measurable.
+
+**Grain: the ring was partly made of hiss.** Between 200 and 1200 Hz equal hits of the real drums are 68-95 % alike (`alike.py`), so that range rings; the recipes made 50-99 % of it from noise, new on every hit.
+- Tones above 100 Hz cost the fitter too much. `cost()` is now 6 / 5 / 8 / 18 nats at 100 / 500 / 1500 / 3000 Hz (was 7 at 100 up to 18 from 500 on).
+- The pitch was nailed down when the first guess said "no drop". The echo-free drum slides from about 190 to 180 Hz, so its overtones could not be followed. Now it is always free.
+- A finished recipe can be worked on further: `python fit.py <name> <start> <passes> <steps> <recipe>`.
+- Hiss in the echo-free recipe: 81 -> 1 % at 300-420 Hz, 57 -> 8 % at 420-600 Hz. Still 40 % at 600-850 Hz.
+- Average miss, before -> after: birch 1.1 -> 0.6 dB, SM Drums 1.4 -> 0.9, Naked Drums 1.2 -> 0.8, echo-free 1.4 -> 0.9. The fitter now needs 50-115 tones and 6-7 minutes per drum.
+- On the SM Drums kick the new fitter also gets closer (0.9 -> 0.7 dB, `smT.npz`). The kick recipes in use were not replaced.
+
+**The gap before the wires.** Real snares go quiet up high for a few ms between the stick's crack and the wires. The recipes had up to 16 dB too much there. `wires.read()` now takes the gap and the start of the wires from the recording.
+
+**Overtones follow velocity more than the rest of the drum** (`ringing.py`, `behave.choked`). Loudest overtones against the heard loudness, extra dB per dB of strength after 70-150 ms: echo-free 0.7, birch 0.3, SM Drums 0.2, average of 12 drums 0.2. The echo-free drum with its wires off: -0.2, so it is probably the wires that choke the ring on soft hits. Drums differ, so it is an amount per sound ("choke"): echo-free 1, birch 1.2, SM Drums 0, unknown drums 0.7. Too loud on soft hits (early / 70-150 / 130-250 ms), before -> after: birch 1.9 / 4.7 / 7.3 -> 0.7 / 0.2 / 2.2 dB; echo-free 0.6 / 3.7 / 2.5 -> 2.4 / -0.2 / -0.9.
+- Not solved: on its very hardest hits the echo-free drum rings 4-8 dB longer than the recipe.
+
+Page: `listen/Snares, grain and ringing.html` (`snare_page2.py`), old against new.
+
 ## Next
-1. The user's verdict: which behavior, how much variation, how much rattle.
+1. The user's ears on the two fixes; does the crack fade or stay on soft hits (no answer yet)?
 2. FL Studio snares, a tracker snare, and the explosion told that it is a snare (the user's order).

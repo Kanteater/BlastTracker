@@ -1,4 +1,4 @@
-"""The fitter: listens to one recording and writes its recipe.   python fit.py <name> [start number 0-2] [passes] [steps]   (modifier-venv)   -> ../out/recipe/<name>_s<start>.npz
+"""The fitter: listens to one recording and writes its recipe.   python fit.py <name> [start number 0-2] [passes] [steps] [recipe to go on from]   (modifier-venv)   -> ../out/recipe/<name>_s<start>.npz
 Nothing here knows what kind of sound it is given.
 
 Score = how likely the recording is, if the tones are exact and the noise is random with the recipe's loudness: at every point of three spectrograms, log S + |X - tones|^2 / S, S = expected noise power
@@ -8,17 +8,18 @@ Score = how likely the recording is, if the tones are exact and the noise is ran
 import sys, os, time, numpy as np, torch, math
 from engine import *
 HERE = os.path.dirname(os.path.abspath(__file__)); OUT = HERE + '/../out/recipe/'; DB = 10 / math.log(10); BW = FC * (2 ** (1 / 6) - 2 ** (-1 / 6)); FLOOR = (.5 * 10 ** (-84 / 20)) ** 2
-def cost(f): return np.interp(np.log(f), np.log([100, 500]), [7, 18])          # what a tone must gain, in nats. Low down the ear hears single tones, higher up a crowd of them is hiss
+COST = [float(v) for v in os.environ.get('COST', '6,5,8,18').split(',')]
+def cost(f): return np.interp(np.log(f), np.log([100, 500, 1500, 3000]), COST)          # what a tone must gain, in nats. Low down the ear hears single tones, higher up a crowd of them is hiss. Real drums ring the same way on every hit up to about 1.2 kHz; made of hiss, that ring sounds like gravel
 def hush(f):
     """the ear's threshold (Terhardt), as extra power allowed under what we can hear: very low and very high errors don't count"""
     k = np.maximum(f, 15) / 1e3; return 10 ** (.7 * np.clip(3.64 * k ** -.8 - 6.5 * np.exp(-.6 * (k - 3.3) ** 2) + 1e-3 * k ** 4 - 3.4, 0, 55) / 10)
 class Score:
     def __init__(o, x):
         o.x = T(x); o.n = len(x); long = o.n > 90000; o.g = 64 if long else 16; C = Clock(o.n); tg = (np.arange(0, o.n, o.g) + o.g / 2 - LEAD) / SR; o.Ig = T(interp(tg, C.kt)).T; o.ong = T(swell(tg) * (tg >= 0)); o.R = []
-        for n in (256, 1024, 4096):
+        for n in ((64,) if not long else ()) + (256, 1024, 4096):          # 64 samples = 1.5 ms, only for the highs: without it a short gap between a stick's crack and what comes after it is painted over
             h = n // (2 if long else 4); w = np.hanning(n + 1)[:-1]; X = o.stft(o.x, n, h, T(w)); m = X.shape[1]; c = np.arange(m) * h; g = np.arange(0, o.n, o.g) + o.g / 2; u = (g[None] - c[:, None] + n / 2) / n; A = np.where((u > 0) & (u < 1), np.sin(np.pi * np.clip(u, 0, 1)) ** 4, 0) * o.g
             N = 1 << 17; p = weights(np.fft.rfftfreq(N, 1 / SR)); rb = np.fft.irfft(p, N); ac = np.fft.irfft(np.abs(np.fft.rfft(w, N)) ** 2, N) / (w ** 2).sum(); k = np.r_[np.arange(n), N - np.arange(n, 0, -1)]; q = np.zeros((len(FC), 2 * n)); q[:, :n] = rb[:, :n] * ac[:n]; q[:, -n:] = rb[:, -n:] * ac[-n:]; Wn = np.maximum(np.fft.rfft(q).real[:, ::2], 0)
-            f = np.fft.rfftfreq(n, 1 / SR); e = 1 / (24.7 * (4.37 * f / 1e3 + 1)); e[(f < 20)] *= .3; e[f > 16000] = 0; P = X.abs() ** 2; s = num(P); j = np.arange(len(f)); lo = np.maximum(0, np.floor(j * .84 - .5).astype(int)); hi = np.minimum(len(f), np.ceil(j * 1.19 + 1.5).astype(int)); cs = np.r_[np.zeros((1, m)), np.cumsum(s, 0)]; sm = (cs[hi] - cs[lo]) / (hi - lo)[:, None]
+            f = np.fft.rfftfreq(n, 1 / SR); e = 1 / (24.7 * (4.37 * f / 1e3 + 1)); e[(f < 20)] *= .3; e[f > 16000] = 0; e *= np.clip((f - 1500) / 1500, 0, 1) if n == 64 else 1.; P = X.abs() ** 2; s = num(P); j = np.arange(len(f)); lo = np.maximum(0, np.floor(j * .84 - .5).astype(int)); hi = np.minimum(len(f), np.ceil(j * 1.19 + 1.5).astype(int)); cs = np.r_[np.zeros((1, m)), np.cumsum(s, 0)]; sm = (cs[hi] - cs[lo]) / (hi - lo)[:, None]
             o.R.append(dict(n=n, h=h, w=T(w), X=X, A=T(A), W=T(Wn), e=T(e / e.sum())[:, None], sm=T(sm), fl=T(FLOOR * hush(f) * (w ** 2).sum())[:, None]))
         n = 2048; h = 512 if not long else 1024; w = np.hanning(n + 1)[:-1]; o.sw = (n, h, T(w)); o.sW = T(weights(np.fft.rfftfreq(n, 1 / SR))); u = (np.arange(0, o.n, o.g)[:, None] + o.g / 2 - np.arange(o.n // h + 1)[None] * h + n / 2) / n; o.sA = T(np.where((u > 0) & (u < 1), np.sin(np.pi * np.clip(u, 0, 1)) ** 4, 0) * o.g); P = num(o.sW @ (o.stft(o.x, *o.sw).abs() ** 2)); Q = np.pad(P, 1, mode='edge'); o.sP = {w: T(np.max([np.pad(P, ((w, w), (1, 1)), mode='edge')[w + i:w + i + P.shape[0], 1 + j:1 + j + P.shape[1]] for i in range(-w, w + 1) for j in (-1, 0, 1)], 0)) for w in range(1, 7)}
         k = np.abs(np.arange(len(FC))[None] - np.arange(len(FC))[:, None]); o.wide = T(np.maximum(0, 1 - k / 6.)); Q = np.pad(num(o.wide @ T(P)), ((0, 0), (1, 1)), mode='edge'); o.sM = T(np.min([Q[:, 1 + j:Q.shape[1] - 1 + j] for j in (-1, 0, 1)], 0)); o.se = T(P.max() * 10 ** -4.5 * hush(FC)[:, None] ** .5)
@@ -116,13 +117,19 @@ def low(x, r):
         g = np.exp(-d * t); z = np.interp(ti, t, y * g) * dt; s = max(s, (np.abs(np.fft.rfft(z, N)[int(18 * N * D / SR):]) ** 2).max() * 2 / (g * g).sum() / tot)
     return s
 def fit(x, start=0, passes=5, steps=60, say=print):
-    rng = np.random.default_rng(start); sc = Score(x); n = len(x); m = len(knots(n)); r = empty(x, (.0012, .0005, .0025)[start % 3]); g, (B, k, b) = bend_guess(x, r); B, k = (B, k) if start % 3 == 0 else ((.4, 40.), (1.5, 40.))[start % 3 - 1]; r['lB'] = T(math.log(max(B, 1e-3))); r['lk'] = T(math.log(k)); hold = ('lB', 'lk', 'b') if B == 0 else (); r['b'] = r['b'] if start % 3 else T(b); say(f'start {start}: bend B {B} speed {k} (one tone explains {100 * g:.0f}% of the lows)')
+    rng = np.random.default_rng(start); sc = Score(x); n = len(x); m = len(knots(n)); r = empty(x, (.0012, .0005, .0025)[start % 3]); g, (B, k, b) = bend_guess(x, r); B, k = (B, k) if start % 3 == 0 else ((.4, 40.), (1.5, 40.))[start % 3 - 1]; free = os.environ.get('FREEB', '1') == '1'; r['lB'] = T(math.log(max(B, .03 if free else 1e-3))); r['lk'] = T(math.log(k)); hold = ('lB', 'lk', 'b') if B == 0 and not free else ();          # even a sound that seems to hold its pitch may slide a little (a snare: 5 %): never nail it down r['b'] = r['b'] if start % 3 else T(b); say(f'start {start}: bend B {B} speed {k} (one tone explains {100 * g:.0f}% of the lows)')
     r['E'] = r['E'] + T(rng.normal(0, 2. if start else 0, r['E'].shape)); a = np.r_[np.geomspace(.05, 1, max(1, passes - 2)), 1, 1]
     for p in range(passes):
         f = full(r); y = num(tones(f, n) + push(f, n)) if len(r['lf']) else np.zeros(n); C = look(x, y, r, a[p], np.exp(num(r['lf']))); r = add(r, C, m)
         if start and len(C): j = -len(C); r = {q: (v.clone() if torch.is_tensor(v) else v) for q, v in r.items()}; r['la'][j:] += T(rng.normal(0, .15, len(C))); r['ld'][j:] += T(rng.normal(0, .25, len(C))); r['ph'][j:] += T(rng.normal(0, .2, len(C)))
         r, L = polish(sc, r, steps, (.1 * .1 ** p, .1 * .1 ** min(p + 1, 2)) if p < 2 else (1e-3, 1e-3), hold=hold, test=p >= 2); w = earn(sc, r); say(f'  pass {p}: +{len(C)} tones, score {L:.3f}, {int((w < 0).sum())} of {len(w)} did not earn their place'); r = keep(r, np.flatnonzero(w >= 0)) if len(w) else r
     r, L = polish(sc, r, steps * 2, hold=hold, test=True); w = earn(sc, r); r = keep(r, np.flatnonzero(w >= 0)); r, L = polish(sc, r, steps, hold=hold, test=True); f = full(r); K = len(r['lf']); say(f'  done: {K} tones, score {L:.4f}, with the cost of the tones {L + total(sc, r):.4f}, of that the stress test {float(sc.stress(f)):.4f}, push {1e3 * math.exp(float(r["ltau"])):.2f} ms'); return f, L + total(sc, r)
+def resume(x, r, passes=5, steps=45, say=print):
+    """goes on from a finished recipe: more rounds of looking for what is still missing"""
+    sc = Score(x); m = len(knots(len(x))); c = num(r['c']); r = dict({k: v for k, v in r.items() if k not in ('c', 'J')}, la=T(np.log(np.hypot(*c.T) + 1e-12)), ph=T(np.arctan2(c[:, 1], c[:, 0])))
+    for p in range(passes):
+        f = full(r); C = look(x, num(tones(f, sc.n) + push(f, sc.n)), r, 1., np.exp(num(r['lf']))); r = add(r, C, m); r, L = polish(sc, r, steps, test=True); w = earn(sc, r); say(f'  more {p}: +{len(C)} tones, score {L:.3f}, {int((w < 0).sum())} of {len(w)} did not earn their place'); r = keep(r, np.flatnonzero(w >= 0))
+    r, L = polish(sc, r, steps * 2, test=True); f = full(r); say(f'  done: {len(r["lf"])} tones, with their cost {L + total(sc, r):.4f}'); return f, L + total(sc, r)
 def total(sc, r): return sum(cost(q) for q in np.exp(num(r['lf']))) / (sc.n / 2)
 if __name__ == '__main__':
-    torch.set_num_threads(int(os.environ.get('THREADS', 3))); name = sys.argv[1]; s = int(sys.argv[2]) if len(sys.argv) > 2 else 0; x = np.load(OUT + name + '.npy'); t = time.time(); f, J = fit(x, s, *(int(q) for q in sys.argv[3:5]), say=lambda q: print(f'{name} {time.time() - t:5.0f}s {q}', flush=True)); f['J'] = T(J); save(f, f'{OUT}{name}_s{s}.npz')
+    torch.set_num_threads(int(os.environ.get('THREADS', 3))); name = sys.argv[1]; s = int(sys.argv[2]) if len(sys.argv) > 2 else 0; x = np.load(OUT + name + '.npy'); t = time.time(); go = (lambda say: resume(x, load(f'{OUT}{sys.argv[5]}.npz'), *(int(q) for q in sys.argv[3:5]), say=say)) if len(sys.argv) > 5 else (lambda say: fit(x, s, *(int(q) for q in sys.argv[3:5]), say=say)); f, J = go(lambda q: print(f'{name} {time.time() - t:5.0f}s {q}', flush=True)); f['J'] = T(J); save(f, f'{OUT}{name}_s{s}.npz')

@@ -55,7 +55,8 @@ only what the recipe is matched to. It isn't played back.
 | **Several strikes** | Quick strikes in a row: flams, claps, drags | Works in the lab |
 | **Tone level** | Turns the tones up or down on their own | Built, not heard |
 | **Swap parts** | The tones of one sound with the noise of another, like a kick with explosion noise | Works in the lab |
-| **Snare wires** | Their own part of the engine: they start about 10 ms after the stick and, on hard hits, can rattle at half the drum's pitch. Knobs for how loud, how loose and how much rattle; with the wires off, the drum rings longer | Built, not heard |
+| **Snare wires** | Their own part of the engine: they start about 10 ms after the stick and, on hard hits, can rattle at half the drum's pitch. Knobs for how loud, how loose and how much rattle; with the wires off, the drum rings longer | Works in the lab |
+| **Overtones follow velocity** | How much more than the rest of the drum the ringing goes away on soft hits. Every drum differs, so it's set per sound | Built, not heard |
 | **EQ** | A simple tone control at the end of the chain | Agreed |
 | **Take the old clipping out** | For samples that were already clipped, like demon and jmind. Some of that buzz is stuck in the recipe now | Idea |
 | **Gritty 8-bit tail** | Brings back the fizz that hangs on after the sound, as on a real old sampler | Idea |

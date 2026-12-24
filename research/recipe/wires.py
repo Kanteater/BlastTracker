@@ -13,13 +13,25 @@ def read(r, x=None):
         from bands import SR as _; n = len(x); F = np.fft.rfftfreq(n, 1 / SR); y = np.fft.irfft(np.fft.rfft(x) * smooth((np.log2(np.maximum(F, 1) / 3000)) / .1 + .5) * smooth(np.log2(12000 / np.maximum(F, 1)) / .1 + .5), n) ** 2; u = lambda v: uniform_filter1d(v, int(.03 * SR)); a, b = LEAD + int(.015 * SR), LEAD + int(.115 * SR); q = (y / (u(u(y)) + 1e-16))[a:b]; h = np.hanning(b - a); q = q / (q * h).sum() * h.sum(); tt = (np.arange(a, b) - LEAD) / SR
         hz = np.linspace(.47, .53, 13) * f0; z = np.array([2 * ((q - 1) * h * np.exp(-2j * math.pi * v * tt)).sum() / h.sum() for v in hz]); j = int(np.argmax(np.abs(z))); d = math.sqrt(max(abs(z[j]) ** 2 - .13 ** 2, 0))          # .13: what plain hiss reads, looking at the best of these pitches
         if d > .1: w.update(half=float(hz[j]), depth=d, phase=float(np.angle(z[j])))
+        # the moment they start, and the short gap before it, straight from the recording: the noise curves of a recipe are too slow for that
+        e = 10 * np.log10(uniform_filter1d(y, 88) + 1e-14); g = lambda s: LEAD + int(s * SR); late = float(np.median(e[g(.016):g(.028)])); half = (e[g(.004):g(.015)].min() + late) / 2; q = np.flatnonzero(e[g(.004):g(.02)] < half); hi = g(.004) + (int(q[-1]) if len(q) else 0); lo = max(g(.004), hi - 176); lo += int(np.argmin(e[lo:hi + 1]))          # the last quiet moment before they go on for good
+        if late > e[lo] + 4:
+            w['on'] = (hi - LEAD) / SR; k = knots(r['n']); E = num(r['E']); own_ = own(FC)[:, None]; X = np.fft.rfft(x); tone = num(tones(r, n) + push(r, n)); D = np.fft.rfft(x - tone); C = Clock(n); f = np.linspace(0, SR / 2, 8193); unit = weights(f).mean(1); q = np.array([uniform_filter1d(np.fft.irfft(D * C.W[b], n) ** 2, 66) for b in range(len(FC))]) / unit[:, None]
+            q = np.array([q[max(0, b - 1):b + 2].mean(0) for b in range(len(FC))]); L = lambda s: 10 * np.log10(q[:, g(s)] + 1e-14); gap = np.minimum(L((lo - LEAD) / SR), E[:, np.searchsorted(k, .005)]); crack = E.copy(); wire = E.copy()
+            for i, t_ in enumerate(k):
+                if .002 < t_ < (lo - LEAD) / SR: crack[:, i] = np.minimum(E[:, i], L(t_) + 1)
+                if t_ >= (lo - LEAD) / SR: crack[:, i] = np.minimum(E[:, i], gap - 400 * (t_ - (lo - LEAD) / SR))
+            j = int(np.searchsorted(k, w['on'] + .0015)); wire[:, :j] = E[:, j:j + 1]; w.update(crack=(crack - E) * own_, wire=(wire - E) * own_, gap=float(late - e[lo]))
     return w
 def own(f):
     """how much of the sound at the pitch f is the wires', once they have started: the same drum with its wires on against off"""
     return 1 / (1 + (1250 / f) ** 8)
+def curve(w, name, m):
+    """a stored correction, dB (band x knot), made to fit a sound with m knots"""
+    v = w.get(name); return 0. if v is None else np.pad(v, ((0, 0), (0, max(0, m - v.shape[1]))), mode='edge')[:, :m]
 def gates(r, w, n, rng, d=0., vary=1., loose=1., rattle=1.):
     """volume curves (band x sample) for the rest of the noise and for the wires. loose: how much longer they rattle on; their fade itself is changed in fade()"""
-    t = (np.arange(n) - LEAD) / SR; on = w['on'] + 4e-4 * vary * rng.standard_normal(); o = own(FC)[:, None] * smooth((t - on) / .003 + .5)[None]; m = min(.95, w['depth'] * rattle * 10 ** (.045 * d) * math.exp(.25 * vary * rng.standard_normal())); g = np.sqrt(o * (1 + m * np.cos(2 * math.pi * w['half'] * t + w['phase'] + .2 * vary * rng.standard_normal()))[None]); return np.sqrt(1 - o), g
+    t = (np.arange(n) - LEAD) / SR; on = w['on'] + 4e-4 * vary * rng.standard_normal(); o = own(FC)[:, None] * smooth((t - on) / .002 + .5)[None]; m = min(.95, w['depth'] * rattle * 10 ** (.045 * d) * math.exp(.25 * vary * rng.standard_normal())); g = np.sqrt(o * (1 + m * np.cos(2 * math.pi * w['half'] * t + w['phase'] + .2 * vary * rng.standard_normal()))[None]); return np.sqrt(1 - o), g
 def fade(r, w, loose):
     """extra dB at the knots that makes the wires (only them) live longer or shorter"""
     k = knots(r['n']); k1 = np.where(k < w['on'], k, w['on'] + (k - w['on']) / loose); E = num(r['E']); past = np.maximum(k1 - k[-1], 0); j = k > .4 * k[-1]; j[-2:] = True; u = k[j] - k[j].mean(); return E @ interp(k1, k).T + np.minimum((E[:, j] @ u) / (u ** 2).sum(), -120.)[:, None] * past[None] - E

@@ -2,9 +2,11 @@
 Keys: p|crack|vary|take = strength in %, crack fades on soft hits or not, every hit different or not"""
 import sys
 from behave import *; import wires as W; from patterns import PAT
+# CH: how much the wires choke the ring on soft hits (behave.choked), set by comparing with the drum's own soft hits (ringing.py). Naked Drums has none: the usual amount
+_hit = hit
 if __name__ == '__main__':
-    torch.set_num_threads(2); n = sys.argv[1]; AT = dict(snare=81, snsm=78, dry=80, naked=80)[n]; r = load(OUT + n + '.npz'); w = W.read(r, np.load(OUT + n + '.npy')); KIND = ('even snare', 'snare'); o = {}; dd = lambda p: .21 * (p - AT); P = lambda p, c=1, v=1, i=0, q=r, **k: hit(q, KIND[c], dd(p), 100 * p + i if v else 7, vary=float(v), stretch=1., w=w, **k)
-    print(n, {k: round(v, 4) for k, v in w.items()}); need = {(p, i) for p in (10, 25, 40, 60, 80, 100) for i in (0,)} | {(p, i) for a, b, h, q in PAT.values() for i, (s, p) in enumerate(h)} | {(AT, i) for i in range(8)} | {(35, i) for i in range(8)}
+    torch.set_num_threads(2); n = sys.argv[1]; AT = dict(snare=81, snsm=78, dry=80, naked=80)[n]; CH = dict(snare=1.2, snsm=0., dry=1., naked=.7)[n]; hit = lambda *a, **k: _hit(*a, **dict(dict(choke=CH), **k)); r = load(OUT + n + '.npz'); w = W.read(r, np.load(OUT + n + '.npy')); KIND = ('even snare', 'snare'); o = {}; dd = lambda p: .21 * (p - AT); P = lambda p, c=1, v=1, i=0, q=r, **k: hit(q, KIND[c], dd(p), 100 * p + i if v else 7, vary=float(v), stretch=1., w=w, **k)
+    print(n, {k: round(v, 4) for k, v in w.items() if np.ndim(v) == 0}); need = {(p, i) for p in (10, 25, 40, 60, 80, 100) for i in (0,)} | {(p, i) for a, b, h, q in PAT.values() for i, (s, p) in enumerate(h)} | {(AT, i) for i in range(8)} | {(35, i) for i in range(8)}
     for p, i in sorted(need):
         for c in (0, 1):
             for v in (0, 1):
@@ -19,4 +21,7 @@ if __name__ == '__main__':
     for k, a in dict(flat=0., half=.5, twice=2.).items():
         for p in (15, 35, 55, 80, 100): o[f'{k}{p}'] = hit(r, KIND[1], dd(p), 100 * p, amount=a, stretch=1., w=w)
     for p in (15, 35, 55, 80, 100): o[f'dyn{p}'] = P(p)
+    for i, (s, p) in {(i, q) for a, b, h, z in PAT.values() for i, q in enumerate(h)}: o[f'still{p}|{i}'] = P(p, 1, 1, i, rattle=0.)
+    for k, c in dict(ch0=0., chh=.6, ch1=1.2, ch2=2.4).items():
+        for p in (15, 35, 55, 80, 100): o[f'{k}{p}'] = hit(r, KIND[1], dd(p), 100 * p, stretch=1., w=w, choke=c)
     np.savez(OUT + f'snare_{n}.npz', **{k: np.float32(v) for k, v in o.items()}); print(n, len(o), 'sounds')
