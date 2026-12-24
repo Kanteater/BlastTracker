@@ -58,6 +58,8 @@ only what the recipe is matched to. It isn't played back.
 | **Snare wires** | Their own part of the engine: they start about 10 ms after the stick and can rattle at half the drum's pitch, longer on harder hits. Knobs for how loud, how loose and how much rattle; with the wires off, the drum rings longer | Works in the lab |
 | **Overtones follow velocity** | How much more than the rest of the drum the ringing goes away on soft hits. Every drum differs, so it's set per sound | Works in the lab |
 | **Loud hits crack** | How much the hardest hits get more stick crack instead of more wire hiss. Set per sound | Works in the lab on one snare, others not heard |
+| **Click** | The sharp first millisecond of the stick, as its own part instead of hiss. Could be a knob for how loud it is | Works in the lab |
+| **Overtone slide** | How far the ringing overtones drop in pitch as they fade, more on harder hits. Off unless the real drum does it | Works in the lab |
 | **EQ** | A simple tone control at the end of the chain | Agreed |
 | **Take the old clipping out** | For samples that were already clipped, like demon and jmind. Some of that buzz is stuck in the recipe now | Idea |
 | **Gritty 8-bit tail** | Brings back the fizz that hangs on after the sound, as on a real old sampler | Idea |

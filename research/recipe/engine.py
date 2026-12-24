@@ -38,10 +38,10 @@ def fall(r, C):
 def bend(r, C, B=1.): return torch.sqrt(1 + B * fall(r, C)) - 1
 def reach(f, tau): return 1 / (1 + (2 * math.pi * f * tau) ** 2)                    # how much of a tone a push of this length sets off
 def rise(C, tau): x = C.t / tau; return (1 - torch.exp(-x) * (1 + x)) * C.on
-def tones(r, n, dG=None, tau=None, B=1., each=False):
-    """dG: extra dB per tone at the knots (behaviour, variation, handles). tau: another push length (only its softness; what it does to the levels is up to the caller)."""
+def tones(r, n, dG=None, tau=None, B=1., each=False, glide=None):
+    """glide: (how much for every tone, speed 1/s): a slow slide down in pitch on top of the bend, as a share of the pitch. dG: extra dB per tone at the knots (behaviour, variation, handles). tau: another push length (only its softness; what it does to the levels is up to the caller)."""
     C = Clock(n); f = torch.exp(r['lf']); d = torch.exp(r['ld']); t0 = torch.exp(r['ltau']) if tau is None else tau; Q = torch.cumsum(bend(r, C, B), 0) / SR; g = r['G'] if dG is None else r['G'] + dG
-    a = torch.exp((g @ C.I) * (math.log(10) / 20) - d[:, None] * C.t) * rise(C, t0); ph = 2 * math.pi * f[:, None] * (C.t + share(r)[:, None] * Q); y = a * (r['c'][:, :1] * torch.cos(ph) - r['c'][:, 1:] * torch.sin(ph)); return y if each else y.sum(0)
+    a = torch.exp((g @ C.I) * (math.log(10) / 20) - d[:, None] * C.t) * rise(C, t0); ph = 2 * math.pi * f[:, None] * (C.t + share(r)[:, None] * Q + (0. if glide is None else glide[0][:, None] * ((1 - torch.exp(-glide[1] * C.t)) / glide[1]))); y = a * (r['c'][:, :1] * torch.cos(ph) - r['c'][:, 1:] * torch.sin(ph)); return y if each else y.sum(0)
 def push(r, n, tau=None):
     """the strike itself, as far as it can be heard. Another length keeps the same blow, only spread over more or less time; otherwise a soft beater would turn into an inaudible rumble"""
     C = Clock(n); own = torch.exp(r['ltau']); t0 = own if tau is None else tau; x = C.t / t0; e = torch.exp(-x) * C.on * math.e * (own / t0); return r['push'][0] * x * e + r['push'][1] * (1 - x) * e

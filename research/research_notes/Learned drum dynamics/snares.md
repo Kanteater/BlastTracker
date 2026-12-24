@@ -91,6 +91,24 @@ Known and not done: the first spike of the real crack, about 1 ms long, is 3-7 d
 
 Page: `listen/Snares, all six kits.html` (`snare_kits_page.py`), new against before against the real drum.
 
+## Third verdict: the click and the ring (24 December 2026)
+The user on the six kits: "a big improvement. the freak variations are gone, and the crusty grindy sound is mostly gone too", but the attack "doesn't have quite the same transient crack as the real drums", and Naked Drums' overtones are "too loud and ringy" and hold a steady, "tonal" pitch where the real ones drop. Right on all counts. Agreed plan, built as a trial:
+
+**A click of its own** (`tick.py`, `tune_snares.py`). A real strike starts with one spike of about 1 ms that is nearly the same in every take of the echo-free, birch and Naked drums (less so on the others). Hiss needs time to build up, so the recipe smeared it over 3 - 10 ms, 3 - 6 dB too weak at 3 - 8 kHz. Now it is a pulse made from ten loudness values over pitch, no waveform stored. `tune()` turns the pulse and the hiss right after it up and down until the strike is as sharp as in the average of the real takes; what is left is mostly under 1 dB. It follows velocity by the same rules as the rest. A first version read from one hit only took away more hiss than it gave back on three drums.
+
+**The ring of a typical hit** (`ring.py`). The hit Naked Drums was fitted to has a 390 Hz overtone 7 - 10 dB louder than other hits of the same strength. With several takes, every overtone is now corrected to their average (at most 14 dB). A single sample stays as it is.
+
+**Overtones slide down** (`slide` in `behave.hit`). Naked Drums, hardest layer against 130 ms and later: 292 -> 264 Hz, 435 -> 384 Hz, 9 - 13 % within about 0.2 s; at 80 % only about 5 %. The recipe did 6 % at any strength. The extra slide goes with force squared, 12 /s, and only adds the difference to the fitted hit. Only on Naked Drums (0.11): on the echo-free, birch and SM drums the overtones really are steady, and on Unruly and Big Rusty they are too crowded to follow for certain.
+
+**A mistake found.** Naked Drums' files are all about equally loud, so picking its softer hits by loudness gave the softest layer for both 80 and 40 %. Its own velocity map (25 % per layer) is used now. With that, its overtones aren't choked on soft hits at all (choke 0.7 -> 0), its loud hits crack more (0.3 -> 0.6), and it gets duller on soft hits about twice as fast as a usual snare (`amount` 2).
+
+Average miss against the real drum, all bands, before -> after (first 30 ms / 30 - 120 / 120 - 350):
+- 100 %: echo-free 1.8 -> 1.6 / 1.1 -> 0.9 / 3.5 -> 3.0 dB, birch 1.3 -> 1.2 / 1.5 -> 1.2 / 2.0 -> 1.7, SM 1.6 -> 1.4 / 1.2 -> 1.3 / 1.9 -> 1.4, Naked 2.8 -> 3.0 / 2.3 -> 2.0 / 3.0 -> 2.4, Unruly 1.8 -> 1.6 / 1.3 -> 1.2 / 1.4 -> 1.6, Big Rusty 1.0 -> 0.7 / 1.4 -> 1.4 / 1.6 -> 1.6.
+- 40 %: mostly a little better; Naked Drums still furthest off (4.2 -> 3.9 / 2.6 -> 2.3 / 3.8 -> 3.1).
+- Still weak: SM Drums' click at 100 % is 5 - 7 dB too weak above 4 kHz; Unruly's 5 dB too weak at 1 - 2 kHz. The kicks are sample-identical to before.
+
+Page: `listen/Snares, click and ring.html` (`snare_kits_page.py`), new against before against the real drum, and each fix alone.
+
 ## Next
-1. The user's ears on all six kits; does the crack fade or stay on soft hits (no answer yet)?
+1. The user's ears on the click and the ring; does the crack fade or stay on soft hits (no answer yet)?
 2. Then FL Studio snares, a tracker snare, and the explosion told that it is a snare: "we'll try fl studio and others after it's confirmed working on these".

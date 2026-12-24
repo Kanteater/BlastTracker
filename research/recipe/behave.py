@@ -3,7 +3,7 @@ hit(r, kind, d, seed): d = dB of strike force above (+) or below (-) the hit the
 import os, numpy as np
 from engine import *
 from bands import FM, MM
-import wires as W
+import wires as W, tick as K, ring
 OUT = os.path.dirname(os.path.abspath(__file__)) + '/../out/recipe/'; _B = dict(np.load(OUT + 'behaviour.npz')) if os.path.exists(OUT + 'behaviour.npz') else {}
 def field(tab, f, t, stretch=1.):
     """a setting's table (band x moment) at any pitch and time. stretch: a sound that lives longer than a drum lives through the same story more slowly (the first 10 ms stay the strike)"""
@@ -39,8 +39,8 @@ def top(p):
 def snap(f, kt, w):
     """what the loudest hits do on top, dB per dB of top(): the stick's crack grows faster and the wires right after it hardly grow (15 of 16 real snares; how much differs)"""
     s = W.smooth((kt - w['on']) / .006 + .5)[None]; o = W.own(f)[:, None]; up = .85 / (1 + (2000 / f) ** 4)[:, None]; dip = .75 * (1 - W.smooth((np.maximum(kt, w['on']) - .035) / .045))[None]; return up * (o + (1 - o) * (1 - s)), -dip * np.ones((len(f), 1)), up * (1 - s) - o * dip * s
-def hit(r, kind=None, d=0., seed=0, vary=1., amount=1., stretch=None, square=0, parts=False, waves=(0.,), follow=1., w=None, wires=0., loose=1., rattle=1., free=None, choke=1., loud=.5, at=80.):
-    """loud: how much the loudest hits of a snare crack instead of hiss (0 = like all others). at: how hard the hit was that the recipe was fitted to, %. choke: how much more than the rest of the drum a snare's overtones go away on soft hits (0 = not at all). w: the snare wires found by wires.read(); wires: their level, dB (None = off); loose: how long they rattle on; rattle: how deep they pulse. free: dB by which every overtone goes its own way from hit to hit, the main note stays (2 for snares, 0 for the rest). square: this many of the strongest tones become (rounded) square waves. follow: 1 = the pitch drop shrinks on softer hits (drums), 0 = always the same drop (drum machines). waves: more than one strike, s after each other (a flam, a clap)"""
+def hit(r, kind=None, d=0., seed=0, vary=1., amount=1., stretch=None, square=0, parts=False, waves=(0.,), follow=1., w=None, wires=0., loose=1., rattle=1., free=None, choke=1., loud=.5, at=80., click=None, typical=None, slide=0.):
+    """click: the stick's click found by tick.read() (None = the crack is all hiss). typical: dB for every tone found by ring.typical(). slide: how far the overtones slide down in pitch as they ring, as a share of the pitch on a hit at 100 %; it goes with the force squared, as the tension of a head does. What the fitted hit had is in the recipe already, so this only adds the difference. loud: how much the loudest hits of a snare crack instead of hiss (0 = like all others). at: how hard the hit was that the recipe was fitted to, %. choke: how much more than the rest of the drum a snare's overtones go away on soft hits (0 = not at all). w: the snare wires found by wires.read(); wires: their level, dB (None = off); loose: how long they rattle on; rattle: how deep they pulse. free: dB by which every overtone goes its own way from hit to hit, the main note stays (2 for snares, 0 for the rest). square: this many of the strongest tones become (rounded) square waves. follow: 1 = the pitch drop shrinks on softer hits (drums), 0 = always the same drop (drum machines). waves: more than one strike, s after each other (a flam, a clap)"""
     rng = np.random.default_rng(seed); n = r['n']; kt = knots(n); f = np.exp(num(r['lf'])); st = life(r) if stretch is None and kind else (stretch or 1.); y = np.zeros(n); z = np.zeros(n)
     for t0 in waves:
         tab = np.zeros((len(FM), len(MM)))
@@ -51,6 +51,7 @@ def hit(r, kind=None, d=0., seed=0, vary=1., amount=1., stretch=None, square=0, 
         fr = (2.5 if kind and 'snare' in kind else 0.) if free is None else free; go = np.zeros(len(f))
         if fr and vary and len(f): c = spots(f, r); f0 = w['f0'] if w else f[np.argmax(np.hypot(*num(r['c']).T))]; go = (fr * vary * tame(rng.standard_normal(c.max() + 1)))[c]; go *= W.smooth(np.abs(np.log2(f / f0)) / .4 - .25)          # tones close together move as one
         dG = d + go[:, None] + field(still, f, kt, st) if len(f) else np.zeros((0, len(kt))); dE = d + field(tab, FC, kt, st); tau = torch.exp(r['ltau']) * 10 ** (-d / 120) * (math.exp(.05 * vary * rng.standard_normal()) if kind else 1)          # contact time ~ force^(-1/6), Hertz
+        if typical is not None and len(f): dG = dG + np.pad(typical, ((0, 0), (0, max(0, len(kt) - typical.shape[1]))), mode='edge')[:, :len(kt)]
         if w and kind and choke:          # wires that lie still on the head choke its ring; a hard hit throws them off (the same drum without wires rings alike at any strength)
             g = d * choke * choked(np.r_[f, FC], w, kt); dG = dG + g[:len(f)]; dE = dE + g[len(f):] * (1 - W.own(FC))[:, None]
         x = loud * (top(at + d / .21) - top(at)) if w and kind else 0.; crack, hiss = 0., 0.
@@ -59,10 +60,11 @@ def hit(r, kind=None, d=0., seed=0, vary=1., amount=1., stretch=None, square=0, 
             k0 = W.smooth((kt - w['on']) / .006 + .5); dG = dG + (-35. if wires is None else wires) * W.own(f)[:, None] * k0
             if wires is None: q = num(r['G']) - 8.686 * np.exp(num(r['ld']))[:, None] * kt[None]; q0 = np.array([np.interp(w['on'], kt, v) for v in q])[:, None]; dG = dG + .7 * np.clip(q0 - q, 0, 80) * k0 * np.exp(-(np.log2(f / w['f0']) / .3) ** 4)[:, None]          # without wires to shake, the main note rings much longer (measured)
         with torch.no_grad():
-            Y = num(tones(r, n, T(dG), tau, 10 ** (.04 * d * follow), each=True)) if len(f) else np.zeros((1, n))          # the bend follows the force with the power .8 (measured on kicks)
+            Y = num(tones(r, n, T(dG), tau, 10 ** (.04 * d * follow), each=True, glide=None if not slide else (T(slide * (10 ** (.1 * (d + .21 * (at - 100))) - 10 ** (.021 * (at - 100))) * W.smooth((np.log2(f / (w["f0"] if w else f.min())) - .12) / .25)), 12.))) if len(f) else np.zeros((1, n))          # the bend follows the force with the power .8 (measured on kicks)
             if square:
                 for k in np.argsort(-(Y ** 2).sum(1))[:square]: a = np.sqrt(np.maximum(np.convolve(Y[k] ** 2, np.ones(441) / 441, 'same') * 2, 1e-12)); Y[k] = a * np.tanh(5 * Y[k] / a) * .8
             a = Y.sum(0) + 10 ** (d / 20) * num(push(r, n, tau))
+        if click: a = a + K.play(click, n, d + field(tab, K.CF, np.array([click['at']]), st)[:, 0] + (x * snap(K.CF, np.array([click['at']]), w)[2][:, 0] if w and kind else 0.)); dE = dE + W.curve(click, 'bed', len(kt))
         if w is None: b = noise(r, n, rng, dE)
         else:
             g0, g1 = W.gates(r, w, n, rng, d + .21 * (at - 80), vary, loose, rattle); b = noise(r, n, rng, dE + crack + W.curve(w, 'crack', len(kt)), g0)
