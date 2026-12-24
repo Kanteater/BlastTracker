@@ -93,6 +93,7 @@ only what the recipe is matched to. It isn't played back.
 |---|---|---|
 | **Engine lanes** | Each lane plays either a plain sample, as now, or a recipe with all its knobs | Agreed |
 | **More than 8 lanes** | Patterns already have room for 16, but there's no button to add lanes | Idea |
+| **What a step's volume does** | How hard the drum is hit by default, so tone and loudness move together. Options for plain volume | Agreed |
 | **Automation** | Move any engine knob from REAPER | Idea |
 | **Knob changes per step** | A different pitch drop or clipping on one hit, through a tracker effect | Idea |
 | **Multi-out** | Each lane to its own REAPER track | Agreed |
@@ -127,13 +128,15 @@ A trained network that guesses recipes is only worth adding if it beats the simp
 
 ---
 
-## 5. Decisions for you
+## 5. Decided (24 December 2026)
 
-- **Does a step's volume mean "how hard" or "how loud"?** I'd say how hard, so tone and loudness move together, with a
-  switch per lane for plain volume.
-- **Are these the right ten main knobs?** If one of them would sit untouched, it can move behind "More".
-- **What should the default kit be?** The sounds we've tested on are mostly private: the FL Studio sounds and the
-  explosion can't ship at all, and SM Drums only if its author says yes.
+- **A step's volume means how hard the drum is hit**, so tone and loudness move together. That's the default, with
+  options to change it, such as plain volume per lane.
+- **The ten main knobs above are the set for now.**
+- **BlastTracker is for your own use for the time being.** Licenses for the sounds get sorted out if you ever release it.
+
+Still open: the default kit. Free for anything (CC0): Frankensnare, Big Rusty and Unruly. Free with a credit (CC BY):
+Naked Drums and Dynamic Percussion.
 
 ---
 
@@ -141,5 +144,5 @@ A trained network that guesses recipes is only worth adding if it beats the simp
 
 - No PIG-style filterbank in BlastTracker, because of the active patent
 - One recipe per sound, with velocity worked out by rules. No stored versions for each velocity
-- Only sounds we have the right to share go into the plugin
-- A patent attorney looks at it before any sale
+- Private sounds stay on your computer, never in the project's files
+- Before any release: only sounds we have the right to share, and a patent attorney before any sale
