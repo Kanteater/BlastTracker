@@ -1,7 +1,7 @@
 // Plays drums with the plugin's engine and writes the hits as raw floats, for
 // research/recipe/live_check.py to compare with the lab. Also times it.
 // Usage: DrumTest <drum file> <out.f32> <sample rate> <job> <job> ...
-// A job: strength,note,seed,parts[,knob=value...]   Each hit is 1.2 s long.
+// A job: strength,note,seed,parts[,knob=value...]   Each hit is 1.2 s long, or as many seconds as DRUM_SECONDS says.
 #include <JuceHeader.h>
 #include "../Source/DrumFile.h"
 #include <chrono>
@@ -25,7 +25,7 @@ int main (int argc, char** argv)
     const double ready = ms();
     juce::FileOutputStream out { juce::File (argv[2]) }; out.setPosition (0); out.truncate();
     auto v = std::make_unique<pt::drum::Voice>();
-    double begin = 0, play = 0, worst = 0; const int n = (int) (1.2 * fs);
+    double begin = 0, play = 0, worst = 0; const char* len = std::getenv ("DRUM_SECONDS"); const int n = (int) ((len != nullptr ? std::atof (len) : 1.2) * fs);
     std::vector<float> y ((size_t) n);
     for (int a = 4; a < argc; ++a)
     {
