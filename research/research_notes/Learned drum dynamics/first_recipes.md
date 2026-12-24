@@ -76,3 +76,25 @@ What was wrong, none of it special to this kick:
 **Did the real drums get worse? No** (one hit predicts the others, dB of miss): SM Drums 3.0 -> 2.6, Groove Bias 3.6 -> 3.5. SM Drums is a little less close to its own hit (one fresh hit 1.0 -> 1.3). Rock, the snare and the explosion are not refitted yet; the recipes the first page was made from are in `out/recipe/v1/`.
 
 **Open question for the user:** should the pitch drop shrink on softer hits, as on a real drum (at 20% this kick then starts near 145 Hz instead of 315), or stay the same, as on a drum machine (`follow=0`)? The page has both.
+
+## Clipping and crunch, and the pitch drop switch (2026-12-24)
+
+The user on the demon kick: "mainly missing the clipping and crunch". And: likes soft hits both with and without the shrinking pitch drop, so it becomes a **switch** (`hit(follow=1 or 0)`).
+
+**The finish comes after the fit and is never part of it** (the user's suggestion, confirmed by measuring). `engine.finish`: old-sampler steps, hard ceiling, rounding. `single.py` reads ceiling, rate and bits from the file into `<name>_fin.npz`; `behave.dress(r, name, drive=, crunch=)` puts them on. Handles: `drive` (dB into the ceiling), `crunch` (times coarser), `clean`.
+
+Tried first: letting the fitter work through a fixed finish, so that it finds the sound before the clipper.
+
+| demon, one hit | off the sample | three fits disagree about the clean sound |
+|---|---|---|
+| fitted clean, no finish | 1.4 dB | 1.2 dB |
+| fitted clean, finish afterwards, drive 2 dB | 2.0 dB | (the same clean sound) |
+| fitted through the finish | 2.1 dB | 3.4 dB, one with a swell the sample doesn't have |
+
+jmind: 1.3 clean, 1.6 with the finish afterwards at 1 dB, 2.6 fitted through it (far too much over 3 kHz). The wave matched better at 200-2000 Hz when fitted through the finish (demon 60-85 % against 26-69 %), so it is not hopeless, but clipping hides what was under it 63 % of the time. The experiment is kept in `out/recipe/fit_through_finish.patch` (not in git), its recipes in `out/recipe/through/`.
+
+Best drive is 1-2 dB for both kicks; there the wave touches the ceiling as often as in the samples (demon 34-39 % against 34 %, jmind 9 % against 7 %). The page uses 1.5.
+
+**Known limit:** the clean recipe of a clipped sample is not really clean. The buzz of the clipping is in its tones and noise, and stays when the finish is off. Taking it out (fewer tones over about 300 Hz, or a "declip" handle) is open.
+
+jmind was refitted with the current fitter: 17 -> 25 tones, 1.6 -> 1.3 dB, soft hits within 1.6 dB of the earlier ones in every band (`jmind_before.npz` = the version on the JMIND page). The old recipes play exactly as before. Page: `finish.py <name> <behaviour> <percent>`, then `finish_page.py`.

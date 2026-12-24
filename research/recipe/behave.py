@@ -11,12 +11,15 @@ def field(tab, f, t, stretch=1.):
 def life(r):
     """how long a sound lives compared with a drum: the time by which 90 % of its energy is over, against 60 ms; never shorter than a drum"""
     e = np.cumsum(play(r) ** 2); return max(1., (np.searchsorted(e, .9 * e[-1]) - LEAD) / SR / .06)
-def handles(r, tune=0., size=0., ring=1., bend=1., strike=1., noise=0., tone=0., sec=None):
-    """tune: semitones, tones only. size: semitones, tones and noise together. ring: how much slower everything fades after the first 15 ms. bend: times the pitch drop. strike: times the length of the push (>1 softer beater, <1 harder). noise, tone: dB"""
+def handles(r, tune=0., size=0., ring=1., bend=1., strike=1., noise=0., tone=0., sec=None, drive=0., crunch=1., clean=False):
+    """tune: semitones, tones only. size: semitones, tones and noise together. ring: how much slower everything fades after the first 15 ms. bend: times the pitch drop. strike: times the length of the push (>1 softer beater, <1 harder). noise, tone: dB. drive: dB into the clipper. crunch: times coarser sampler steps. clean: no finish at all"""
     r = {k: (v.clone() if torch.is_tensor(v) else v) for k, v in r.items()}; n0 = r['n']; n = LEAD + int((sec or (n0 - LEAD) / SR * max(1, min(ring, 2.5))) * SR); k0, k1 = knots(n0), knots(n); f = np.exp(num(r['lf'])); d = np.exp(num(r['ld'])); t1 = np.where(k1 < .015, k1, .015 + (k1 - .015) / ring); M = interp(t1, k0).T; past = np.maximum(t1 - (n0 - LEAD) / SR, 0); E0 = num(r['E']); j = k0 > .4 * k0[-1]; j[-2:] = True; u = k0[j] - k0[j].mean(); slope = lambda Q: (Q[:, j] @ u) / (u ** 2).sum(); fall = lambda q: np.minimum(q, -120.)          # after the end of the recording everything goes on fading as fast as it did last, at least 120 dB a second
     G = np.einsum('kj,jm->km', num(r['G']), M) - 8.686 * d[:, None] * (t1 - k1)[None]; G = G + (fall(slope(num(r['G'])) - 8.686 * d) + 8.686 * d)[:, None] * past[None] if len(f) else G; E = np.einsum('bj,jm->bm', E0, M) + fall(slope(E0))[:, None] * past[None]; tau = math.exp(float(r['ltau'])); q = lambda F: np.clip(20 * np.log10(reach(F, tau * (strike - 1) / 2) if strike > 1 else reach(F, tau * strike) / reach(F, tau)), -60, 16)[:, None]          # softer = a layer of felt in between, which swallows more the higher it gets
     if size: E = np.array([np.interp(np.arange(len(FC)) - size / 4, np.arange(len(FC)), e) for e in E.T]).T
-    r.update(G=T(G + tone + q(f)), E=T(E + noise + q(FC)), lf=r['lf'] + (tune + size) * math.log(2) / 12, ltau=r['ltau'] + math.log(strike), push=r['push'] / strike, lB=r['lB'] + math.log(max(bend, 1e-4)), n=n, **(dict(b=T(num(r['b']) @ interp(k1, k0).T)) if 'b' in r else {})); return r
+    r.update(G=T(G + tone + q(f)), E=T(E + noise + q(FC)), lf=r['lf'] + (tune + size) * math.log(2) / 12, ltau=r['ltau'] + math.log(strike), push=r['push'] / strike, lB=r['lB'] + math.log(max(bend, 1e-4)), n=n, **(dict(b=T(num(r['b']) @ interp(k1, k0).T)) if 'b' in r else {})); r = {k: v for k, v in r.items() if not (clean and k in FIN)}; r.update(dict(c=r['c'] * 10 ** (drive / 20), push=r['push'] * 10 ** (drive / 20), E=r['E'] + drive)); r.update(dict(rate=r['rate'] / crunch) if 'rate' in r else {}); return r
+def dress(r, name, **k):
+    """a cleanly fitted recipe with the finish that was read from its sample's file (single.py) put on afterwards; k: handles, such as drive and crunch"""
+    return handles(dict(r, **{q: T(float(v)) for q, v in np.load(OUT + name + '_fin.npz').items() if q in FIN}), sec=(r['n'] - LEAD + .5) / SR, **k)
 def hit(r, kind=None, d=0., seed=0, vary=1., amount=1., stretch=None, square=0, parts=False, waves=(0.,), follow=1.):
     """square: this many of the strongest tones become (rounded) square waves. follow: 1 = the pitch drop shrinks on softer hits (drums), 0 = always the same drop (drum machines). waves: more than one strike, s after each other (a flam, a clap)"""
     rng = np.random.default_rng(seed); n = r['n']; kt = knots(n); f = np.exp(num(r['lf'])); st = life(r) if stretch is None and kind else (stretch or 1.); y = np.zeros(n); z = np.zeros(n)
@@ -30,5 +33,5 @@ def hit(r, kind=None, d=0., seed=0, vary=1., amount=1., stretch=None, square=0, 
                 for k in np.argsort(-(Y ** 2).sum(1))[:square]: a = np.sqrt(np.maximum(np.convolve(Y[k] ** 2, np.ones(441) / 441, 'same') * 2, 1e-12)); Y[k] = a * np.tanh(5 * Y[k] / a) * .8
             a = Y.sum(0) + 10 ** (d / 20) * num(push(r, n, tau))
         b = noise(r, n, rng, dE); s = int(t0 * SR); y[s:] += a[:n - s]; z[s:] += b[:n - s]
-    return (y, z) if parts else y + z
+    return finished(r, y, z, d, parts)
 def level(x): return 10 * np.log10((x[LEAD:LEAD + int(.08 * SR)] ** 2).mean() + 1e-14)

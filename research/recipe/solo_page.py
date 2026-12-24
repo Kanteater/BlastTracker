@@ -14,18 +14,8 @@ for p in L: row('by', f'{p}%' + (' (where the recording sits)' if p == at else '
 row('vary', '8 hits in a row', B('Recording', ['x'] * 8, gap * .45), B('Recipe', [clip(f'v{s}', P[f'v{s}']) for s in range(8)], gap * .45))
 HN = [('own', 'Untouched'), ('long', 'Ring much longer'), ('short', 'Ring much shorter'), ('soft', 'Soft beater'), ('hard', 'Hard beater'), ('big', 'Much bigger'), ('small', 'Much smaller'), ('bend', 'Triple pitch drop'), ('nobend', 'No pitch drop'), ('square', 'Square waves'), ('flam', 'Four quick strikes'), ('hiss', 'Noise way up'), ('dry', 'No noise at all')]
 for i in range(0, len(HN), 4): row('hand', ('Handles', 'More', 'More', 'More')[i // 4], *[B(t, clip(k, P[k]), gap) for k, t in HN[i:i + 4]])
-def beat(step, steps, hits, snare):
-    """the same pattern with: the recording turned, the recipe, the old engine. The snare is the same recipe in all of them; a new kick cuts the last one off, as on a tracker channel"""
-    o = []; N = int(steps * step * SR); sn = P['snare'][LEAD - 90:].astype(float); sn = sn / kweight(np.r_[sn, np.zeros(9000)])
-    for w in range(2 + bool(old)):
-        y = np.zeros(N + 2 * SR)
-        for i, (s, p) in enumerate(hits):
-            p = int(np.clip(5 * round(p / 5), 10, 100)); q = (x, P[('p', 'q')[i % 2] + str(p)], None)[w] if w < 2 else old(p, 300 + i); q = q[LEAD - 90:].astype(float).copy(); q[-2000:] *= np.linspace(1, 0, 2000); q = q / kweight(np.r_[q, np.zeros(9000)]) * 10 ** (dB(p) / 20); j = int(s * step * SR); y[j:j + 132] *= np.linspace(1, 0, 132); y[j + 132:] = 0; y[j:j + len(q)] += q[:len(y) - j]
-        y[:2 * SR] += y[N:N + 2 * SR]; y = y[:N]
-        for s, g in snare: j = int(s * step * SR); y[np.arange(j, j + len(sn)) % N] += .8 * g * sn
-        o.append(y)
-    m = max(np.abs(q).max() for q in o); return [wav(q / m * .9) for q in o]
-r = np.random.default_rng(9); LO = dict(beat=beat(60 / 104 / 4, 32, [(0, 95), (6, 55), (8, 85), (10, 60), (15, 40), (16, 95), (19, 55), (22, 70), (24, 90), (27, 45), (30, 65), (31, 80)], []), rock=beat(60 / 112 / 4, 32, [(0, 95), (3, 55), (6, 80), (10, 85), (16, 95), (18, 60), (22, 85), (25, 70), (27, 90)], [(4, 1), (12, 1), (20, 1), (28, 1)]), double=beat(60 / 180 / 4, 32, [(i, (95 if i % 8 == 0 else 80 if i % 2 == 0 else 66) + 5 * r.standard_normal()) for i in range(32)], [(4, 1), (12, 1), (20, 1), (28, 1)]))
+VO = [lambda i, p: x, lambda i, p: P[('p', 'q')[i % 2] + str(p)]] + ([lambda i, p: old(p, 300 + i)] if old else [])
+r = np.random.default_rng(9); LO = dict(beat=beat(60 / 104 / 4, 32, [(0, 95), (6, 55), (8, 85), (10, 60), (15, 40), (16, 95), (19, 55), (22, 70), (24, 90), (27, 45), (30, 65), (31, 80)], [], VO, P['snare']), rock=beat(60 / 112 / 4, 32, [(0, 95), (3, 55), (6, 80), (10, 85), (16, 95), (18, 60), (22, 85), (25, 70), (27, 90)], [(4, 1), (12, 1), (20, 1), (28, 1)], VO, P['snare']), double=beat(60 / 180 / 4, 32, [(i, (95 if i % 8 == 0 else 80 if i % 2 == 0 else 66) + 5 * r.standard_normal()) for i in range(32)], [(4, 1), (12, 1), (20, 1), (28, 1)], VO, P['snare']))
 hear = ''.join(f'<button data-w="{i}" aria-pressed="{str(i == 0).lower()}"{" class=pick" if i == 0 else ""}>{t}</button>' for i, t in enumerate(['Recording, volume only', 'Recipe'] + (['Old engine'] if old else [])))
 save(title, f'''<h1>{title}</h1><p class="u">BlastTracker. Use headphones, and start quiet.</p>{about}
 <p><label><input type="radio" name="g" value="0" checked> Same loudness</label><label><input type="radio" name="g" value="1"> Natural loudness</label></p>

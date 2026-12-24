@@ -51,9 +51,25 @@ def noise(r, n, rng, dE=None):
         z = rng.standard_normal(n)
         if env[b].max() > 1e-6: y += np.fft.irfft(np.fft.rfft(z) * C.W[b], n) * env[b]
     return y
+FIN = ('top', 'rate', 'bits')          # the finish, the last thing a hit goes through, put on after the fit and never part of it: ceiling, sampler rate, sampler bits. Without 'top' there is none
+def finish(r, y, d=0.):
+    """an old sampler: steps, a hard ceiling, rounding. Then whatever sits under 5 Hz goes, because lopsided clipping leaves an offset. d: strength in dB, so that soft hits are rounded as finely as loud ones"""
+    if 'top' not in r: return y
+    n = len(y); top = float(r['top']); q = float(r['rate']) if 'rate' in r else 0; F = np.fft.rfftfreq(2 * n, 1 / SR); clip = lambda v: v / (1 + (np.abs(v) / top) ** 20) ** (1 / 20.)
+    if q:
+        s = SR / q; o = LEAD % s; p = o + np.arange(int((n - 2 - o) / s) + 1) * s; z = np.interp(p, np.arange(n), np.fft.irfft(np.fft.rfft(y, 2 * n) * np.clip((.48 * q - F) / (.02 * q), 0, 1))[:n]); z = clip(z)
+        if 'bits' in r: e = top / 2 ** (float(r['bits']) - 1) * min(1., 10 ** (d / 20)); z = np.round(z / e) * e
+        u = (np.arange(n) + .5 - o) / s; j = np.floor(u).astype(int); w = np.clip(1 - (u - j) * s, 0, 1); m = len(p) - 1; z = z[np.clip(j, 0, m)] * (1 - w) + z[np.clip(j - 1, 0, m)] * w          # every point is held until the next one
+    else:
+        z = np.fft.irfft(np.fft.rfft(y, 2 * n), 8 * n)[:4 * n] * 4; z = np.fft.irfft(np.fft.rfft(clip(z), 8 * n)[:n + 1], 2 * n)[:n] / 4          # clipped at four times the rate, so it can't alias
+    x = 1j * F / 5.; return np.fft.irfft(np.fft.rfft(z, 2 * n) * x / (1 + x))[:n]
+def finished(r, a, b, d=0., parts=False):
+    """a (tones and strike) and b (noise) through the finish together; parts: what the noise adds"""
+    if 'top' not in r: return (a, b) if parts else a + b
+    y = finish(r, a + b, d); x = finish(r, a, d) if parts else 0; return (x, y - x) if parts else y
 def play(r, n=None, seed=0, parts=False):
     n = n or r['n']
     with torch.no_grad(): a = num(tones(r, n) + push(r, n))
-    b = noise(r, n, np.random.default_rng(seed)); return (a, b) if parts else a + b
+    return finished(r, a, noise(r, n, np.random.default_rng(seed)), parts=parts)
 def save(r, f): np.savez(f, **{k: (num(v) if torch.is_tensor(v) else v) for k, v in r.items()})
 def load(f): d = np.load(f); return {k: (int(d[k]) if k == 'n' else T(d[k])) for k in d.files}
