@@ -1,0 +1,112 @@
+"""The fitter: listens to one recording and writes its recipe.   python fit.py <name> [start number 0-2] [passes] [steps]   (modifier-venv)   -> ../out/recipe/<name>_s<start>.npz
+Nothing here knows what kind of sound it is given.
+
+Score = how likely the recording is, if the tones are exact and the noise is random with the recipe's loudness: at every point of three spectrograms, log S + |X - tones|^2 / S, S = expected noise power
+(Whittle's likelihood). So noise is never compared wave by wave, only by how loud it should be, and a tone is worth having only if it explains the wave better than noise of the same loudness would.
+1 Measure: tones are picked one by one, where a fading sine explains most (matching pursuit with damped sines: Goodwin & Vetterli 1999).   2 Polish: everything together, small nudges (Adam), blurry at first. From the third round on every step also plays the recipe softer and harder (stress).
+3 Simplify: a tone stays only if turning it into noise makes the score clearly worse (cost below).   Then new tones are looked for where the match is worst, and so on."""
+import sys, os, time, numpy as np, torch, math
+from engine import *
+HERE = os.path.dirname(os.path.abspath(__file__)); OUT = HERE + '/../out/recipe/'; DB = 10 / math.log(10); BW = FC * (2 ** (1 / 6) - 2 ** (-1 / 6)); FLOOR = (.5 * 10 ** (-84 / 20)) ** 2
+def cost(f): return np.interp(np.log(f), np.log([100, 500]), [7, 18])          # what a tone must gain, in nats. Low down the ear hears single tones, higher up a crowd of them is hiss
+def hush(f):
+    """the ear's threshold (Terhardt), as extra power allowed under what we can hear: very low and very high errors don't count"""
+    k = np.maximum(f, 15) / 1e3; return 10 ** (.7 * np.clip(3.64 * k ** -.8 - 6.5 * np.exp(-.6 * (k - 3.3) ** 2) + 1e-3 * k ** 4 - 3.4, 0, 55) / 10)
+class Score:
+    def __init__(o, x):
+        o.x = T(x); o.n = len(x); long = o.n > 90000; o.g = 64 if long else 16; C = Clock(o.n); tg = (np.arange(0, o.n, o.g) + o.g / 2 - LEAD) / SR; o.Ig = T(interp(tg, C.kt)).T; o.ong = T(swell(tg) * (tg >= 0)); o.R = []
+        for n in (256, 1024, 4096):
+            h = n // (2 if long else 4); w = np.hanning(n + 1)[:-1]; X = o.stft(o.x, n, h, T(w)); m = X.shape[1]; c = np.arange(m) * h; g = np.arange(0, o.n, o.g) + o.g / 2; u = (g[None] - c[:, None] + n / 2) / n; A = np.where((u > 0) & (u < 1), np.sin(np.pi * np.clip(u, 0, 1)) ** 4, 0) * o.g
+            N = 1 << 17; p = weights(np.fft.rfftfreq(N, 1 / SR)); rb = np.fft.irfft(p, N); ac = np.fft.irfft(np.abs(np.fft.rfft(w, N)) ** 2, N) / (w ** 2).sum(); k = np.r_[np.arange(n), N - np.arange(n, 0, -1)]; q = np.zeros((len(FC), 2 * n)); q[:, :n] = rb[:, :n] * ac[:n]; q[:, -n:] = rb[:, -n:] * ac[-n:]; Wn = np.maximum(np.fft.rfft(q).real[:, ::2], 0)
+            f = np.fft.rfftfreq(n, 1 / SR); e = 1 / (24.7 * (4.37 * f / 1e3 + 1)); e[(f < 20)] *= .3; e[f > 16000] = 0; P = X.abs() ** 2; s = num(P); j = np.arange(len(f)); lo = np.maximum(0, np.floor(j * .84 - .5).astype(int)); hi = np.minimum(len(f), np.ceil(j * 1.19 + 1.5).astype(int)); cs = np.r_[np.zeros((1, m)), np.cumsum(s, 0)]; sm = (cs[hi] - cs[lo]) / (hi - lo)[:, None]
+            o.R.append(dict(n=n, h=h, w=T(w), X=X, A=T(A), W=T(Wn), e=T(e / e.sum())[:, None], sm=T(sm), fl=T(FLOOR * hush(f) * (w ** 2).sum())[:, None]))
+        n = 2048; h = 512 if not long else 1024; w = np.hanning(n + 1)[:-1]; o.sw = (n, h, T(w)); o.sW = T(weights(np.fft.rfftfreq(n, 1 / SR))); P = num(o.sW @ (o.stft(o.x, *o.sw).abs() ** 2)); Q = np.pad(P, 1, mode='edge'); o.sP = T(np.max([Q[1 + i:Q.shape[0] - 1 + i, 1 + j:Q.shape[1] - 1 + j] for i in (-1, 0, 1) for j in (-1, 0, 1)], 0)); o.se = T(P.max() * 10 ** -4.5 * hush(FC)[:, None] ** .5)
+    def stress(o, f):
+        """the same recipe with a longer, weaker push and with a shorter, stronger one, at the same loudness: nothing may jump out that wasn't in the recording (tones that hide behind each other do). A bend may move a tone into the next band, so neighbours count too"""
+        j = 0.; tau = torch.exp(f['ltau'])
+        for a, b in ((1.35, .3), (1.15, .65), (.85, 1.6)): P = o.sW @ (o.stft(tones(f, o.n, tau=tau * a, B=b) + push(f, o.n, tau * a), *o.sw).abs() ** 2); j = j + (torch.relu(10 * torch.log10((P + o.se) / (o.sP + o.se)) - 1.) ** 2).mean()
+        return .15 * j
+    def stft(o, y, n, h, w): return torch.stft(y, n, h, window=w, center=True, pad_mode='constant', return_complex=True)
+    def env2(o, E): return torch.exp(E @ o.Ig / DB) * o.ong
+    def cells(o, y, V, q, blur=1e-3):
+        S = q['W'].T @ (V @ q['A'].T) + blur * q['sm'] + q['fl']; D = q['X'] - o.stft(y, q['n'], q['h'], q['w']); return torch.log(S) + (D.real ** 2 + D.imag ** 2) / S
+    def __call__(o, y, V, blur=1e-3): return sum((o.cells(y, V, q, blur) * q['e']).sum(0).mean() for q in o.R) / len(o.R)
+    def nats(o, y, V, f):
+        """real evidence around the pitch f, at the resolution that suits a third of an octave there; one number per resolution"""
+        r = []
+        for q in o.R: F = np.arange(q['X'].shape[0]) * SR / q['n']; k = (F > f / 1.6 - SR / q['n']) & (F < f * 1.6 + SR / q['n']); r.append(float(o.cells(y, V, dict(q, X=q['X']))[k].sum() * q['h'] / q['n']))
+        return np.array(r)
+def white(r, b, dec):
+    """a band's power over time, as if it were part of white noise"""
+    n = len(r); y = np.fft.irfft(np.fft.rfft(r) * Clock(n).W[b], n); m = max(33, int(1.2 / BW[b] * SR)) | 1; w = np.hanning(m + 2)[1:-1]; w /= w.sum(); N = 1 << int(np.ceil(np.log2(n + m))); p = np.fft.irfft(np.fft.rfft(y ** 2, N) * np.fft.rfft(w, N), N)[m // 2:m // 2 + n]; return np.maximum(p, 0)[::dec] / (weights(np.linspace(0, SR / 2, 8193))[b].mean())
+DEC = np.r_[3., 6, 11, 18, 28, 42, 65, 100, 160, 260]
+def look(x, y, r, alpha, used):
+    """where would one more fading sine explain most? -> list of (gain, pitch, fade, bends?, size, phase)"""
+    n = len(x); C = Clock(n); e = x - y; X = np.fft.rfft(e); F = np.fft.rfftfreq(n, 1 / SR); Q = np.cumsum(num(bend(r, C))) / SR; tau = math.exp(float(r['ltau'])); E = np.einsum('bk,kn->bn', num(r['E']), C.In); found = []
+    for b in range(1, len(FC) - 3):
+        fc = FC[b]; D = 16 if fc < 700 else 4 if fc < 3000 else 1; H = np.clip((np.log2(np.maximum(F, 1) / fc) + .75) / .2, 0, 1) * np.clip((.75 - np.log2(np.maximum(F, 1) / fc)) / .2, 0, 1); rb = np.fft.irfft(X * H, n)[LEAD::D]; t = np.arange(len(rb)) * D / SR; s = 10 ** (E[b, LEAD::D] / 10) * alpha + 1e-3 * white(x, b, D)[LEAD // D:][:len(rb)] + FLOOR if D == 1 else 10 ** (E[b, LEAD::D] / 10) * alpha + 1e-3 * white(x, b, 1)[LEAD::D] + FLOOR
+        N = 1 << int(np.ceil(np.log2(len(rb) * 6))); fr = np.fft.rfftfreq(N, D / SR); k = np.flatnonzero((fr > fc * 2 ** (-1 / 6)) & (fr <= fc * 2 ** (1 / 6))); up = (1 - np.exp(-t / tau) * (1 + t / tau))
+        if len(k) < 2: continue
+        q = Q[LEAD::D]
+        for warp in ((0, 1) if fc < 700 and q[-1] * fc > .05 else (0,)):
+            if warp: tt = t + q; ti = np.interp(t, tt, t); g0 = np.gradient(ti, t)
+            for d in DEC:
+                g = up * np.exp(-d * t); z = rb * g / s
+                if warp: z = np.interp(ti, t, z) * g0
+                A = np.fft.rfft(z, N)[k] * D; v = (g * g / s).sum() * D; L = np.abs(A) ** 2 / v; i = int(np.argmax(L)); found.append((L[i], fr[k[i]], d, warp, 2 * np.abs(A[i]) / v, np.angle(A[i]), b))
+    out = []
+    for c in sorted(found, reverse=True):
+        if c[0] < cost(c[1]): continue
+        if all(abs(math.log2(c[1] / o[1])) > .2 for o in out) and all(abs(c[1] - f) > .6 * min(c[2], 30) / math.pi for f in used): out.append(c)
+    return out
+def empty(x, tau):
+    n = len(x); m = len(knots(n)); i = np.minimum((LEAD + knots(n) * SR).astype(int), n - 1); E = np.array([10 * np.log10(white(x, b, 1)[i] + FLOOR / 30) for b in range(len(FC))]); K = 0
+    return dict(lf=T(np.zeros(K)), ld=T(np.zeros(K)), la=T(np.zeros(K)), ph=T(np.zeros(K)), sh=T(np.zeros(K)), G=T(np.zeros((K, m))), E=T(E), ltau=T(math.log(tau)), push=T(np.zeros(2)), lB=T(-6.), lk=T(math.log(30.)), n=n)
+def full(r): a = torch.exp(r['la']); return dict({k: v for k, v in r.items() if k not in ('la', 'ph')}, c=torch.stack([a * torch.cos(r['ph']), a * torch.sin(r['ph'])], 1))
+def add(r, C, m):
+    return dict(r, lf=torch.cat([r['lf'], T([math.log(c[1]) for c in C])]), ld=torch.cat([r['ld'], T([math.log(c[2]) for c in C])]), la=torch.cat([r['la'], T([math.log(c[4]) for c in C])]), ph=torch.cat([r['ph'], T([c[5] for c in C])]), sh=torch.cat([r['sh'], T([2. if c[3] else -2. for c in C])]), G=torch.cat([r['G'], T(np.zeros((len(C), m)))]))
+def keep(r, k): return dict(r, **{q: r[q][k] for q in ('lf', 'ld', 'la', 'ph', 'sh', 'G')})
+LR = dict(lf=3e-4, ld=.03, la=.03, ph=.03, sh=.05, G=.15, E=.4, ltau=.015, push=2e-3, lB=.03, lk=.03)
+def rules(r, sc, y1):
+    """keeps the numbers sane: volume curves without needless bends, no deep noise band changing faster than it can, no tones that cancel each other out"""
+    kt = T(knots(r['n'])); G = r['G']; E = r['E']; dt = kt[1:] - kt[:-1]; j = 0.
+    if len(G): j = j + 4e-5 * ((G[:, 2:] - 2 * G[:, 1:-1] + G[:, :-2]) ** 2).sum() + 1e-5 * (G ** 2).sum(); a = (y1[:, LEAD:LEAD + 6000] ** 2).sum(); b = (y1.sum(0)[LEAD:LEAD + 6000] ** 2).sum(); j = j + .3 * torch.relu(torch.log(a / (b + 1e-9)) - .25)
+    slow = torch.clamp(1 / (T(BW)[:, None] * (dt[None] + .001)), max=30.) / 30; return j + 2e-5 * ((E[:, 2:] - 2 * E[:, 1:-1] + E[:, :-2]) ** 2).sum() / 4 + 1.5e-5 * ((E[:, 1:] - E[:, :-1]) ** 2 * slow).sum()
+def polish(sc, r, steps, blur=(1e-3, 1e-3), hold=(), test=False):
+    P = {k: v.detach().clone().requires_grad_() for k, v in r.items() if torch.is_tensor(v) and v.numel() and k not in hold}; r = dict(r, **P); opt = torch.optim.Adam([dict(params=[v], lr=LR[k]) for k, v in P.items()], betas=(.9, .99)); base = [g['lr'] for g in opt.param_groups]
+    for i in range(steps):
+        z = i / max(1, steps - 1); bl = blur[0] ** (1 - z) * blur[1] ** z
+        for g, l in zip(opt.param_groups, base): g['lr'] = l * min(1, (i + 1) / 10) * (1 - .9 * z ** 2)
+        opt.zero_grad(); f = full(r); y1 = tones(f, r['n'], each=True); y = y1.sum(0) + push(f, r['n']); L = sc(y, sc.env2(r['E']), bl); L = L + sc.stress(f) if test and len(r['lf']) else L; (L + rules(r, sc, y1)).backward(); opt.step()
+        with torch.no_grad(): P['ltau'].clamp_(math.log(2e-4), math.log(2e-2)); P['lB'].clamp_(-8, 2.5) if 'lB' in P else 0; P['lk'].clamp_(math.log(4.), math.log(300.)) if 'lk' in P else 0; P['E'].clamp_(-110, 10); P['ld'].clamp_(math.log(.5), math.log(600.)) if 'ld' in P else 0
+    return {k: (v.detach() if torch.is_tensor(v) else v) for k, v in r.items()}, float(L)
+def earn(sc, r):
+    """for every tone: how many nats worse the score gets if noise has to do its job, minus its cost"""
+    f = full(r); n = r['n']; y1 = tones(f, n, each=True); y = y1.sum(0) + push(f, n); V = sc.env2(r['E']); out = []; F = np.exp(num(r['lf'])); Wm = weights(np.linspace(0, SR / 2, 8193)).mean(1)
+    for k in range(len(F)):
+        w = T(weights(F[k:k + 1])[:, 0]); p = (y1[k] ** 2); g = sc.g; m = len(V[0]); p = torch.nn.functional.pad(p, (0, m * g - n)).reshape(m, g).mean(1) if m * g >= n else p[:m * g].reshape(m, g).mean(1)
+        s = max(1, int(1 / F[k] * SR / g)) | 1; p = torch.nn.functional.avg_pool1d(p[None, None], s, 1, s // 2)[0, 0]; out.append(max(sc.nats(y - y1[k], V + (w / T(Wm))[:, None] * p[None] * (w > 0)[:, None], F[k]) - sc.nats(y, V, F[k])) - cost(F[k]))
+    return np.array(out)
+def bend_guess(x, r):
+    """does the pitch fall? try a few falls and see which one makes the low tones easiest to explain"""
+    best = (-1, None)
+    for B in (0, .1, .25, .5, 1., 2., 4.):
+        for k in ((30.,) if B == 0 else (12., 25., 50., 100.)):
+            q = dict(r, lB=T(math.log(max(B, 1e-3))), lk=T(math.log(k))); s = low(x, q); best = max(best, (s * (1.03 if B == 0 else 1), (B, k)))
+    return best
+def low(x, r):
+    n = len(x); C = Clock(n); D = 16; X = np.fft.rfft(x); F = np.fft.rfftfreq(n, 1 / SR); y = np.fft.irfft(X * np.clip((600 - F) / 100, 0, 1), n)[LEAD::D]; t = np.arange(len(y)) * D / SR; Q = np.cumsum(num(bend(r, C)))[LEAD::D] / SR; tt = t + Q; ti = np.interp(t, tt, t); N = 32768; s = 0; tot = (y ** 2).sum()
+    for d in (6, 12, 24, 45, 80):
+        g = np.exp(-d * t); z = np.interp(ti, t, y * g) * np.gradient(ti, t); s = max(s, np.sort(np.abs(np.fft.rfft(z, N)[int(30 * N * D / SR):]) ** 2).max() * 2 / (g * g).sum() / tot)
+    return s
+def fit(x, start=0, passes=5, steps=60, say=print):
+    rng = np.random.default_rng(start); sc = Score(x); n = len(x); m = len(knots(n)); r = empty(x, (.0012, .0005, .0025)[start % 3]); g, (B, k) = bend_guess(x, r); B, k = (B, k) if start % 3 == 0 else ((.4, 40.), (1.5, 40.))[start % 3 - 1]; r['lB'] = T(math.log(max(B, 1e-3))); r['lk'] = T(math.log(k)); hold = ('lB', 'lk') if B == 0 else (); say(f'start {start}: bend B {B} speed {k} (one tone explains {100 * g:.0f}% of the lows)')
+    r['E'] = r['E'] + T(rng.normal(0, 2. if start else 0, r['E'].shape)); a = np.r_[np.geomspace(.05, 1, max(1, passes - 2)), 1, 1]
+    for p in range(passes):
+        f = full(r); y = num(tones(f, n) + push(f, n)) if len(r['lf']) else np.zeros(n); C = look(x, y, r, a[p], np.exp(num(r['lf']))); r = add(r, C, m)
+        if start and len(C): j = -len(C); r = {q: (v.clone() if torch.is_tensor(v) else v) for q, v in r.items()}; r['la'][j:] += T(rng.normal(0, .15, len(C))); r['ld'][j:] += T(rng.normal(0, .25, len(C))); r['ph'][j:] += T(rng.normal(0, .2, len(C)))
+        r, L = polish(sc, r, steps, (.1 * .1 ** p, .1 * .1 ** min(p + 1, 2)) if p < 2 else (1e-3, 1e-3), hold=hold, test=p >= 2); w = earn(sc, r); say(f'  pass {p}: +{len(C)} tones, score {L:.3f}, {int((w < 0).sum())} of {len(w)} did not earn their place'); r = keep(r, np.flatnonzero(w >= 0)) if len(w) else r
+    r, L = polish(sc, r, steps * 2, hold=hold, test=True); w = earn(sc, r); r = keep(r, np.flatnonzero(w >= 0)); r, L = polish(sc, r, steps, hold=hold, test=True); f = full(r); K = len(r['lf']); say(f'  done: {K} tones, score {L:.4f}, with the cost of the tones {L + total(sc, r):.4f}, of that the stress test {float(sc.stress(f)):.4f}, push {1e3 * math.exp(float(r["ltau"])):.2f} ms'); return f, L + total(sc, r)
+def total(sc, r): return sum(cost(q) for q in np.exp(num(r['lf']))) / (sc.n / 2)
+if __name__ == '__main__':
+    torch.set_num_threads(int(os.environ.get('THREADS', 3))); name = sys.argv[1]; s = int(sys.argv[2]) if len(sys.argv) > 2 else 0; x = np.load(OUT + name + '.npy'); t = time.time(); f, J = fit(x, s, *(int(q) for q in sys.argv[3:5]), say=lambda q: print(f'{name} {time.time() - t:5.0f}s {q}', flush=True)); f['J'] = T(J); save(f, f'{OUT}{name}_s{s}.npz')

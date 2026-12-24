@@ -1,0 +1,34 @@
+"""Plays a recipe like a drum: velocity, natural variation and handles. All of it works on the recipe's numbers; the sound is then made from scratch.   (modifier-venv)
+hit(r, kind, d, seed): d = dB of strike force above (+) or below (-) the hit the recipe was fitted to. kind = a setting from measure.py, or None = only louder or softer"""
+import os, numpy as np
+from engine import *
+from bands import FM, MM
+OUT = os.path.dirname(os.path.abspath(__file__)) + '/../out/recipe/'; _B = dict(np.load(OUT + 'behaviour.npz')) if os.path.exists(OUT + 'behaviour.npz') else {}
+def field(tab, f, t, stretch=1.):
+    """a setting's table (band x moment) at any pitch and time. stretch: a sound that lives longer than a drum lives through the same story more slowly (the first 10 ms stay the strike)"""
+    t = np.where(t < .01, t, .01 * (np.maximum(t, .01) / .01) ** (np.log(.15 / .01) / np.log(max(.15 * stretch, .011) / .01))); a = np.interp(np.log(np.maximum(f, 1)), np.log(FM), np.arange(len(FM))); b = np.interp(np.log(t + .002), np.log(MM + .002), np.arange(len(MM)))
+    i = np.minimum(a.astype(int), len(FM) - 2); j = np.minimum(b.astype(int), len(MM) - 2); u = (a - i)[:, None]; v = (b - j)[None]; return (1 - u) * ((1 - v) * tab[i][:, j] + v * tab[i][:, j + 1]) + u * ((1 - v) * tab[i + 1][:, j] + v * tab[i + 1][:, j + 1])
+def life(r):
+    """how long a sound lives compared with a drum: the time by which 90 % of its energy is over, against 60 ms; never shorter than a drum"""
+    e = np.cumsum(play(r) ** 2); return max(1., (np.searchsorted(e, .9 * e[-1]) - LEAD) / SR / .06)
+def handles(r, tune=0., size=0., ring=1., bend=1., strike=1., noise=0., tone=0., sec=None):
+    """tune: semitones, tones only. size: semitones, tones and noise together. ring: how much slower everything fades after the first 15 ms. bend: times the pitch drop. strike: times the length of the push (>1 softer beater, <1 harder). noise, tone: dB"""
+    r = {k: (v.clone() if torch.is_tensor(v) else v) for k, v in r.items()}; n0 = r['n']; n = LEAD + int((sec or (n0 - LEAD) / SR * max(1, min(ring, 2.5))) * SR); k0, k1 = knots(n0), knots(n); f = np.exp(num(r['lf'])); d = np.exp(num(r['ld'])); t1 = np.where(k1 < .015, k1, .015 + (k1 - .015) / ring); M = interp(t1, k0).T; past = 8.686 * np.maximum(t1 - k0[-1], 0)
+    G = np.einsum('kj,jm->km', num(r['G']), M) - 8.686 * d[:, None] * (t1 - k1)[None]; E = np.einsum('bj,jm->bm', num(r['E']), M) - 3 * past[None]; tau = math.exp(float(r['ltau'])); q = lambda F: np.clip(20 * np.log10(reach(F, tau * (strike - 1) / 2) if strike > 1 else reach(F, tau * strike) / reach(F, tau)), -60, 16)[:, None]          # softer = a layer of felt in between, which swallows more the higher it gets
+    if size: E = np.array([np.interp(np.arange(len(FC)) - size / 4, np.arange(len(FC)), e) for e in E.T]).T
+    r.update(G=T(G + tone + q(f)), E=T(E + noise + q(FC)), lf=r['lf'] + (tune + size) * math.log(2) / 12, ltau=r['ltau'] + math.log(strike), push=r['push'] / strike, lB=r['lB'] + math.log(max(bend, 1e-4)), n=n); return r
+def hit(r, kind=None, d=0., seed=0, vary=1., amount=1., stretch=None, square=0, parts=False, waves=(0.,)):
+    """square: this many of the strongest tones become (rounded) square waves. waves: more than one strike, s after each other (a flam, a clap)"""
+    rng = np.random.default_rng(seed); n = r['n']; kt = knots(n); f = np.exp(num(r['lf'])); st = life(r) if stretch is None and kind else (stretch or 1.); y = np.zeros(n); z = np.zeros(n)
+    for w, t0 in enumerate(waves):
+        tab = np.zeros((len(FM), len(MM)))
+        if kind: tab = amount * d * _B[kind + '|slope'] + (vary * (rng.standard_normal(len(_B[kind + '|vary'])) @ _B[kind + '|vary']).reshape(tab.shape) if vary else 0)
+        dG = d + field(tab, f, kt, st) if len(f) else np.zeros((0, len(kt))); dE = d + field(tab, FC, kt, st); tau = torch.exp(r['ltau']) * 10 ** (-d / 120) * (math.exp(.05 * vary * rng.standard_normal()) if kind else 1)          # contact time ~ force^(-1/6), Hertz
+        with torch.no_grad():
+            Y = num(tones(r, n, T(dG), tau, 10 ** (.04 * d), each=True)) if len(f) else np.zeros((1, n))          # the bend follows the force with the power .8 (measured on kicks)
+            if square:
+                for k in np.argsort(-(Y ** 2).sum(1))[:square]: a = np.sqrt(np.maximum(np.convolve(Y[k] ** 2, np.ones(441) / 441, 'same') * 2, 1e-12)); Y[k] = a * np.tanh(5 * Y[k] / a) * .8
+            a = Y.sum(0) + 10 ** (d / 20) * num(push(r, n, tau))
+        b = noise(r, n, rng, dE); s = int(t0 * SR); y[s:] += a[:n - s]; z[s:] += b[:n - s]
+    return (y, z) if parts else y + z
+def level(x): return 10 * np.log10((x[LEAD:LEAD + int(.08 * SR)] ** 2).mean() + 1e-14)
