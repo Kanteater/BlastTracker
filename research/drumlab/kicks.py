@@ -19,6 +19,8 @@ SETS = Sets(anechoic=lambda: anech('BD_REG'), anechoic_damped=lambda: anech('BD_
             rusty24_open=lambda: vlrr('BigRustyDrums/Samples/kick_24_nodamp/kick/kick/*vl*.flac'),     # rusty24 is the DAMPENED drum, this is the same drum undampened
             unruly20=lambda: vlrr('UnrulyDrums/Samples/k20/in/**/kick_clean_vl*.flac'), unruly20_out=lambda: vlrr('UnrulyDrums/Samples/k20/out/**/kick_clean_vl*.flac'),
             naked=lambda: naked('TEQT'), naked_sub=lambda: naked('FHW3'), sm=sm)
+def flhq(k): return [(p, int(re.search(r'#(\d+)', p).group(1)), int(re.search(r'Kick (\d)', p).group(1)) - 1) for p in sorted(glob.glob(os.path.expanduser(f'~/dev/FL Kicks/Drums/Kits/HQ {k} Kit/Kick * HQ {k} #*.wav')))]          # FL Studio's stock kits, converted by flwav.py: "kick 1" and "kick 2" = two takes
+SETS.update(hqrock24=lambda: flhq('Rock'))
 SETS.update(unruly24=SETS['unruly20'], sm24=sm)          # the scripts for copying want names that end in 24
 def measure(name):
     H = []

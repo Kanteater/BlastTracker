@@ -21,3 +21,27 @@
 
 The strength order comes from the file numbers and fits the rising slap. Not checked yet: whether a kit mixes takes or processing between layers (run `audit.py` / `stray.py` first).
 Use: give each method ONE hit, untouched, and compare its guesses with the other real hits. None of these kicks was used for any setting so far.
+
+## First test: HQ Rock from one hit, nothing adjusted
+Page: `research/listen/HQ Rock kick from one hit.html` (`kit_guess_page.py`); numbers: `kit_check.py`. **User's verdict: pending.**
+`OUT=placedhalf bash place.sh hqrock muffled 8:1:0 6:1:5.25 4:1:10.5` (set `hqrock24` in `kicks.py`), all defaults. No new rules were needed; 1-3% of the thump unexplained.
+
+- "Kick 1" has the same thump as "kick 2" plus a rattling 2-5 kHz tail (up to 25 dB more, snare wires or room?). `stray.py` threw kick 1 out; only kick 2 was used, so there is ONE real take per velocity and no measure of how much real repeats differ.
+- Hits 2-8 are levelled to nearly the same loudness, and FL's preset has no readable velocity ranges. Hits were ASSUMED evenly spread (12.5% steps).
+
+Off from the real hits, dB, tone only (learned from hit 6, told 75%):
+
+| hit | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | average of the others |
+|---|---|---|---|---|---|---|---|---|---|
+| guess, half setting (default) | 10.6 | 5.3 | 4.3 | 2.3 | 2.2 | 1.0 | 2.4 | 3.6 | 4.4 |
+| guess, full setting | 7.9 | 4.7 | 3.9 | 3.0 | 2.7 | 1.0 | 3.1 | 4.9 | 4.3 |
+| the hit itself, only turned | 13.7 | 7.4 | 6.0 | 3.1 | 2.4 | 0 | 2.3 | 4.7 | 5.6 |
+
+Learned from hit 4 (50%): 4.4 on average (turned 5.5); from hit 8 (100%): 5.9 (turned 8.0).
+
+What it says:
+1. Half holds up on a third unseen drum: slap against the lows, hits 2-8, real -31 -28 -23 -19 -18 -19 -17, guess -26 -25 -23 -22 -20 -18 -15.
+2. Right next to the learned hit there is nothing to gain over turning it up or down. The guess wins further away, in both directions.
+3. The real drum isn't a straight line: hits 5-7 are nearly alike, and the softest is suddenly very dull (slap -46, guess -28).
+4. Learning from a middle hit beats learning from the hardest.
+5. Hard hits: the real 200-400 Hz knock grows more than guessed (7 dB short at hit 8, when learned from hit 6).
