@@ -1,5 +1,5 @@
 # Codex on the new engine, and a first check of its main idea (23 Dec 2026)
-Request and full reply: `~/dev/Codex-Review/to-codex-20261223-223012-one-hit-instrument.md`, `one-hit-instrument-review-20261223-223012.md`. Asked for its own approach first, our body/strike plan last. **User's decision: pending.**
+Request and full reply: `~/dev/Codex-Review/to-codex-20261223-223012-one-hit-instrument.md`, `one-hit-instrument-review-20261223-223012.md`. Asked for its own approach first, our body/strike plan last. **User's decision (23 Dec 2026): SYNTHESIZE, for every sound, drums above all.** "what codex is describing sounds more like sampler manipulation ... my idea here to to construct sounds from recipes that can be manipulated in subtle and not so subtle ways." So no recording inside the instrument. The recording is what the fitter aims at; the overlay stays only as the opponent in listening tests. Kept from Codex: one-hit test first, score past 110 ms, change little where the evidence is thin, source and behaviour saved apart from the recipe.
 
 ## What it says
 1. Keep the RECORDING as the instrument; the preset says how far and in which directions it may move. First new control: how fast the tail fades with velocity, plus small linked changes per hit.
