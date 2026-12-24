@@ -92,4 +92,24 @@ With the noise only above 450 Hz: 220-450 Hz, 100-250 ms after the hit, goes fro
 
 So: SM Drums and DEMON have no audible excess (agrees with the user), and taking the noise out would hurt SM Drums. JMIND and Unruly do have it on paper, but the user didn't notice it. The cut at 450 Hz is therefore a TEST for finding the sound, not a fix to switch on everywhere. A real fix should land at the real drum's level, and be checked by ear on JMIND and Unruly.
 
-Page: `research/listen/HQ Rock kick, find the whoosh.html` (whoosh removed, whoosh alone). User's verdict: pending. Default method unchanged.
+Page: `research/listen/HQ Rock kick, find the whoosh.html` (whoosh removed, whoosh alone). **User's verdict:** the noise alone is the sound they meant. '"guess, woosh removed" is the closet match. ring fix overcorrects the ringing too much'. So the 24 ring tones are OUT: the ring keeps its 8 tones and the normal variation (`LOWTONES` stays only as an experiment).
+
+### The fix: narrower slices for the low noise (23 Dec 2026)
+**Cause, now measured:** the lowest noise band is one even block from 200 to 400 Hz. What the ring tones leave over sits almost all at its bottom edge (from 70 ms on, 320-400 Hz is 15-25 dB below the band's total, HQ Rock hit 8), partly even below 200 Hz and leaking in through the soft band edges. The copy spread it evenly, and the matching can't see that because the band's total is right.
+
+**Fix (`anykick.py`, `SLICES`, `slice_shares`):** the two lowest noise bands (200-400, 400-700 Hz) are split into three slices each. Their shares over time are read from the sample's own leftover, never more than the sample has there. No rule per kick. Switched on with `SLICED=1` in the environment; off by default until the user has heard it (off = difference 0.0 to all older copies).
+
+320-450 Hz, copy minus real, dB, normal variation (0-40, 40-110, 110-220, 220-350 ms):
+
+| | before | fixed |
+|---|---|---|
+| HQ Rock 100% | 1 5 6 15 | 0 0 2 5 |
+| HQ Rock 75% | 1 4 6 10 | 1 1 1 2 |
+| Unruly | -1 3 4 7 | -1 3 1 1 |
+| SM Drums | 2 -9 0 11 | 1 -11 0 1 |
+| JMIND | 4 2 8 2 | 1 0 3 1 |
+| DEMON | 2 4 4 6 | 2 2 1 -1 |
+
+The first 110 ms and the guesses for other velocities are as good as before (within 0.1 dB). 220-320 Hz is not better (HQ Rock 100%: 6 -> 8 dB too loud at 220-350 ms).
+
+Pages: `HQ Rock kick, whoosh fixed.html`, `JMIND kick, whoosh fixed.html`, `Unruly kick, whoosh fixed.html`. User's verdict: pending.

@@ -1,12 +1,12 @@
 """Listening page for kit_check.py: every real hit of a kit next to the guess made from ONE of them.
-python kit_guess_page.py <drum> <hit learned from> <copy name> <title> "<name of the kit>" ["<label>=<copy, e.g. hqrock+r24>,<variation 0-1>,<noise only above this Hz, 0 = all>[,only]" ...]          hits evenly spread up to 100%"""
+python kit_guess_page.py <drum> <hit learned from> <copy name> <title> "<name of the kit>" ["<label>=<copy, e.g. hqrock+r24, or hqrock:sliced for another version>,<variation 0-1>,<noise only above this Hz, 0 = all>[,only]" ...]          hits evenly spread up to 100%, or PCS="30,45,..." in front: percent of every hit, softest first"""
 import os, io, core, re, sys, json, base64, numpy as np, soundfile as sf, kicks, noise as nz, anykick as ak
 from slap import kweight
 from place_check import real, first
 HERE = os.path.dirname(os.path.abspath(__file__)); L_ = HERE + '/../listen/'; SR = nz.SR; N = int(.6 * SR); drum, l0, out, title, kit = sys.argv[1], int(sys.argv[2]), *sys.argv[3:6]
-L = sorted({p[1] for p in kicks.SETS[drum + '24']()}); PC = {l: 100 * (k + 1) / len(L) for k, l in enumerate(L)}; s, v, _ = ak.load(f'{drum}_L{l0}_one_{out}'); XT = []
+L = sorted({p[1] for p in kicks.SETS[drum + '24']()}); PC = dict(zip(L, map(float, os.environ['PCS'].split(',')))) if 'PCS' in os.environ else {l: 100 * (k + 1) / len(L) for k, l in enumerate(L)}; s, v, _ = ak.load(f'{drum}_L{l0}_one_{out}'); XT = []
 for a in sys.argv[6:]:          # extra copies; 'only' = nothing but the noise BELOW that frequency, to hear it alone
-    lab, w = a.split('='); w = w.split(','); XT.append((lab, *ak.load(f'{w[0]}_L{l0}_one_{out}')[:2], float(w[1]), float(w[2]), 'only' in w))
+    lab, w = a.split('='); w = w.split(','); XT.append((lab, *ak.load('{}_L{}_one_{}'.format(w[0].split(':')[0], l0, (w[0] + ':' + out).split(':')[1]))[:2], float(w[1]), float(w[2]), 'only' in w))
 C = ['Real', 'Guess', f'Hit {l0}, only turned up or down'] + [q[0] for q in XT]; LIVE = [k for k in range(len(C)) if k < 3 or not XT[k - 3][5]]
 def extra(k, g, seed):
     _, s2, v2, vary, cut, only = XT[k - 3]; a, b, z = ak.hit(s2, v2, g, np.random.default_rng(seed), vary, .6, split=True)

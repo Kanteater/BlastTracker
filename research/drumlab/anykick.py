@@ -54,9 +54,22 @@ class Course:
     def __init__(o, g, shape, G, lv): o.g, o.shape, o.G, o.t = np.array(g), shape, G, lv
     def __call__(o, g, w=1.):
         i = np.clip(np.interp(g, o.g, np.arange(len(o.g))), 0, len(o.g) - 1); k = min(int(i), max(0, len(o.g) - 2)); f = i - k; S = o.shape[k] if len(o.g) == 1 else (1 - f) * o.shape[k] + f * o.shape[k + 1]; lv = np.array([np.interp(g, o.G, c) for c in o.t.T]); return 10 ** ((S + lv[:, None]) / 10) * (CLOSE if S.shape[1] == len(CLOSE) else 1.)
+def left(s, r, h):
+    """The recording minus its thump and ring."""
+    n = len(h['x']); g = h['p'][2]; _, P = nz.cols(s, h['p'], n); a, d = r.size(g, r.dev.get((h['layer'], h['rep']), 0.)); m = np.exp((-r.d + 2j * np.pi * r.f) * r.sh.get((h['layer'], h['rep']), 0.)); return h['x'] - nz.tones(s, h['p'], n) - r.wave((a * m, d * m + 0 * a), h['p'], P, n)
+SLICES = {0: [(200, 250), (250, 320), (320, 400)], 1: [(400, 480), (480, 580), (580, 700)]}          # the two lowest noise bands, in narrower slices: a drum falls off steeply here, and evenly filled bands turned leftover ring into a whoosh above it
+def slices(x):
+    n = len(x); f = np.log(np.fft.rfftfreq(n, 1 / SR) + 1e-9); X = np.fft.rfft(x); ed = lambda a: np.clip((f - np.log(a)) / .1 + .5, 0, 1) * np.pi / 2; return {b: np.array([np.fft.irfft(X * np.sin(ed(lo)) * np.cos(ed(hi)), n) for lo, hi in q]) for b, q in SLICES.items()}
+def slice_shares(s, r, h):
+    """How the leftover noise of the two lowest bands is spread over their slices, moment by moment: share of the band's level. Never more than the recording itself has in that slice."""
+    c = (LEAD + h['p'][0] / 1e3) / nz.DT - .5; W = np.exp(-.5 * ((TAU[:, None] - TAU) / (.0015 + .1 * np.maximum(TAU, 0))[:, None]) ** 2); n = len(h['x']); k = int(.03 * SR); quiet = lambda y: np.r_[y[:-k], y[-k:] * np.cos(np.linspace(0, np.pi / 2, k)), np.zeros(8192)]          # faded and padded: the slicing works in a circle, and an abrupt end would leak back in
+    ok = (np.interp(TAU, [(n - k) / SR - LEAD - h['p'][0] / 1e3 - .02] * 2, [1, 0]) > 0); W = W * ok; W /= np.maximum(W.sum(1, keepdims=True), 1e-300); far = np.nonzero(ok)[0][-1]; W[far:] = W[far]
+    lv = lambda e: W @ np.interp(TAU / nz.DT + c, np.arange(len(e)), e); en = lambda y: (y[:len(y) // nz.HOP * nz.HOP].reshape(-1, nz.HOP) ** 2).mean(1); q = left(s, r, h); A, B = slices(quiet(q)), slices(quiet(h['x'])); band = nz.env(q); o = {}
+    for b in SLICES: full = lv(band[b]); o[b] = np.clip(np.array([np.minimum(np.maximum(lv(en(a)), .03 * lv(en(x))), lv(en(x))) for a, x in zip(A[b], B[b])]) / np.maximum(full, 1e-15), 1e-5, 1.)
+    return o
 def residual(s, r, h):
     """What thump and ring, with this hit's own departures, leave over -> energy per band every half millisecond around its contact."""
-    n = len(h['x']); g = h['p'][2]; _, P = nz.cols(s, h['p'], n); a, d = r.size(g, r.dev.get((h['layer'], h['rep']), 0.)); m = np.exp((-r.d + 2j * np.pi * r.f) * r.sh.get((h['layer'], h['rep']), 0.)); q = h['x'] - nz.tones(s, h['p'], n) - r.wave((a * m, d * m + 0 * a), h['p'], P, n)
+    q = left(s, r, h)
     e = nz.env(q); c = (LEAD + h['p'][0] / 1e3) / nz.DT - .5; return np.array([np.interp(TAU / nz.DT + c, np.arange(e.shape[1]), z) for z in e])
 def course_of(s, r, groups, G):
     """groups = lists of hits, soft to hard."""
@@ -78,7 +91,10 @@ def crush(y, top, rate, bits, g=-17.):
 def hit(s, v, g, rng, vary=1., dur=.6, bend=1., split=False, ring=1., noise=1.):
     """One hit from a patch: thump + ring + noise. g = force (dB), vary = amount of natural variation, bend = amount of pitch bend."""
     g = g + getattr(s, 'up', 0.); n = int(dur * SR); dc, nb = v.draw(rng) if vary else (np.zeros(v.n), np.zeros(NB)); w = float(s.width(g)); p = (0., w, g); keep = s.B; s.B = keep * bend * 10 ** (-s.m * ((max(g + 17., 0.) if getattr(s, 'hold', False) else 0.) + (1. - getattr(s, 'follow', 1.)) * min(g + 17., 0.)) / 10); y = nz.tones(s, p, n, dc=vary * dc, raw=True); _, P = nz.cols(s, p, n); s.B = keep; q = s.ring.wave(k2.draw(s.ring, g, rng, vary), p, P, n, bend=bend > 0); y, q = s.eq(y, g), s.eq(q, g); y = np.clip(y, -s.clip, s.clip) if getattr(s, 'clip', 0) else y
-    e = s.course(g); e = e * (1. if hasattr(s, 'old') else 10 ** (s.eq.at(g, TAU[:e.shape[1]])[3:] / 10)); t = np.arange(n) / SR - LEAD; F = rd.bands(rng.standard_normal(n)); z = sum(f * np.sqrt(np.interp(t, TAU[:len(k)], k, left=0, right=0)) * 10 ** (vary * a / 20) for f, k, a in zip(F, e, nb)); 
+    e = s.course(g); e = e * (1. if hasattr(s, 'old') else 10 ** (s.eq.at(g, TAU[:e.shape[1]])[3:] / 10)); t = np.arange(n) / SR - LEAD; white = rng.standard_normal(n); F = rd.bands(white); sh = getattr(s, 'shares', None); z = sum(f * np.sqrt(np.interp(t, TAU[:len(k)], k, left=0, right=0)) * 10 ** (vary * a / 20) for b, (f, k, a) in enumerate(zip(F, e, nb)) if not (sh and b in sh))
+    if sh:
+        Q = slices(white)
+        for b, m in sh.items(): z = z + sum(f / np.sqrt((f ** 2).mean()) * np.sqrt(np.interp(t, TAU[:len(e[b])], e[b] * w[:len(e[b])], left=0, right=0)) for f, w in zip(Q[b], m)) * 10 ** (vary * nb[b] / 20) 
     if getattr(s, 'stop', None): k = np.cos(np.pi / 2 * np.clip((t - s.stop[0]) / (s.stop[1] - s.stop[0]), 0, 1)) ** 2; y, q, z = y * k, q * k, z * k
     return (y, q, z) if split else crush(y + ring * q + noise * z, *s.crush, g=g) if getattr(s, 'crush', None) else y + ring * q + noise * z
 def match(s, v, G, want, rounds=6, n=6):
@@ -165,7 +181,7 @@ def one(name, kind='open', out='borrowed', wobble=1., up=0., much=None, follow=1
     rng = np.random.default_rng(8); K = len(s.f); D = []; c = s.c[0]
     for o in b['off']:                                                                    # a hit's low-band departures -> gain and phase of every thump tone
         d = np.interp(np.log(s.f), MID[:4], np.nan_to_num(o[:4])); ph = np.interp(np.log(s.f), MID[:4], rng.standard_normal(4) * np.nanstd(b['off'][:, :4], 0) * .115); z = (c[:K] - 1j * c[K:2 * K]) * 10 ** (d / 20) * np.exp(1j * ph); D.append(np.r_[z.real, -z.imag, c[2 * K:] * 10 ** (np.nan_to_num(o[1]) / 20)] - c)
-    v = Wobble(np.array(D) * wobble, b['off'][:, 3:] * wobble, np.asarray(b['marks']) + up, b['sd']); G = np.linspace(-38., -16.5, 9) + up; G = np.unique(np.r_[G, -17.]) if up else G; floor = core.db(h['bg'] * .06) - 6; e0 = np.where(np.isfinite(h['E']), h['E'], floor); want = lambda g: np.maximum(e0 + trend(ch('W', g)), floor); s.course = course_of(s, r, [X], G); low = core.db(h['bg'])[None] - 14; match(s, v, G, np.maximum(np.where(np.isfinite(h['M']), h['M'], low) + trend(ch('M', G)), low))
+    v = Wobble(np.array(D) * wobble, b['off'][:, 3:] * wobble, np.asarray(b['marks']) + up, b['sd']); G = np.linspace(-38., -16.5, 9) + up; G = np.unique(np.r_[G, -17.]) if up else G; floor = core.db(h['bg'] * .06) - 6; e0 = np.where(np.isfinite(h['E']), h['E'], floor); want = lambda g: np.maximum(e0 + trend(ch('W', g)), floor); s.course = course_of(s, r, [X], G); s.shares = slice_shares(s, r, h) if os.environ.get('SLICED') else None; low = core.db(h['bg'])[None] - 14; match(s, v, G, np.maximum(np.where(np.isfinite(h['M']), h['M'], low) + trend(ch('M', G)), low))
     if up and getattr(s, 'clip', 0): harder(s, v, G, lambda g: trend(ch('M', g)))
     v.band = .7; s.up = up
     pickle.dump((s, v, dict(name=src, G=G, want=want(G), hit=(h['layer'], h['rep']), kind=kind, up=up, much=much)), open(f'{kicks.OUT}/any_{name}_{out}.pkl', 'wb')); print(f'{K} thump tones, {len(r.f)} ring tones ({time.time() - t:.0f}s)')
