@@ -16,8 +16,8 @@ def read(r, x, w=None):
     C = Clock(n); kt = knots(n); E = num(r['E']); unit = weights(np.linspace(0, SR / 2, 8193)).mean(1); f = np.fft.rfft(D); lev = np.array([10 * np.log10((np.fft.irfft(f * C.W[b], n)[a + int(.0016 * SR):a + int(.0042 * SR)] ** 2).mean() / unit[b] + 1e-14) for b in range(len(FC))])
     k0 = kt <= at + .0015; own = np.clip(np.log2(FC / 800) + .5, 0, 1)[:, None]; bed = np.where(k0[None], np.minimum(lev[:, None] - E, 0), 0) * own - np.where(kt < at - .0004, 6, 0)[None] * own; return dict(at=at, db=db, bed=bed)
 def play(c, n, gain=0., t0=0.):
-    """gain: dB at the ten pitches"""
-    p, k = pulse(c['db'] + gain); y = np.zeros(n); a = LEAD + int(round((c['at'] + t0) * SR)) - k; m = min(400, n - a); fade = np.r_[np.ones(300), np.linspace(1, 0, 100)]; y[max(a, 0):a + m] = (p[:400] * fade)[max(0, -a):m]; return y
+    """gain: dB at the ten pitches. The click is lined up by the peak it has without them: a pulse with two peaks nearly the same height would jump about otherwise"""
+    p = pulse(c['db'] + gain)[0]; k = pulse(c['db'])[1]; y = np.zeros(n); a = LEAD + int(round((c['at'] + t0) * SR)) - k; m = min(400, n - a); fade = np.r_[np.ones(300), np.linspace(1, 0, 100)]; y[max(a, 0):a + m] = (p[:400] * fade)[max(0, -a):m]; return y
 
 EDGE = [1000, 2000, 4000, 8000, 16000]
 def attack(X):
