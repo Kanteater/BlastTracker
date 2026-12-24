@@ -72,6 +72,25 @@ The user: "the snares sound almost exactly like the real thing, and the dynamics
 
 Page: `listen/Snares, grain and ringing.html` (`snare_page2.py`), old against new.
 
+## Second verdict and the loud hits (24 December 2026)
+The user: "the ringing is solved", but the grain was still there: only on the loudest hits, mostly in the ring-out, and much weaker with the wires off. Then: "i suspect it's something about the way the recipe scales upwards". Right both times. Their verdict on the trial with these fixes: "\"new trial\" is working. let's do it".
+
+**The rattle never stopped** (`settle.py`). On the real echo-free drum the wires' pulse is about 0.5 deep on every hit, soft or hard, then it settles: after about 37 / 45 / 85 / 115 ms at -12 / -7 / -0.5 / +3 dB against an 80 % hit. Naked Drums does much the same. The recipe made it deeper on hard hits and let it run through the whole ring-out. Now `wires.stop()` = 87 ms x 10^(.038 x dB), equal depth.
+
+**Loud hits crack, they don't hiss** (`loud_growth.py`, `loudest.py`). Near the top the crack of nearly all 16 snares grows faster than the wires right after it. Echo-free, highs, from the 80 % hits to the hardest (+3.8 dB): crack +8 dB, wires at 10-80 ms +2, ring-out up to +15; the recipe did +5 / +4 / +4. Now `behave.snap()`, starting at about 76 % strength, with an amount per drum (`loud`): echo-free 0.7, Unruly 0.7, Big Rusty 0.4, Naked Drums 0.3, birch 0.2, SM Drums 0; unknown drums 0.5.
+- `loudest.py` said 1.25 for Naked Drums, but its loud hits span only 3 dB; at 100 % that overshot, 0.3 fits best.
+- The ring-out grows only about a third as much as measured on the echo-free drum, because the user found the full amount "too much" and none "too little": "a subtle increase would probably be good".
+
+**Freak hits** (`freaks.py`). One 95 % hit "sounds like a different drum": 360 Hz stuck out by 11 dB. Overtones up to 6 % apart were chained into one group, so 360 and 420 Hz moved together, and the random numbers had no limit. Now a group is what lies within 4.5 % of its strongest tone (`behave.spots`), and no draw goes past 1.7 times the usual spread (`behave.tame`). Snares only; the kicks are sample-identical to before.
+
+**Two more kits.** Unruly Drums 14-inch (average miss 0.4 dB) and Big Rusty 14-inch (0.6 dB; never used to learn a rule). Overtone amount (choke): Unruly 0, Big Rusty 0.3.
+
+At 100 % against the real hardest hits, all bands, average miss before -> after: echo-free 2.1 -> 2.0 dB, birch 1.7 -> 1.5, SM Drums 1.6 -> 1.2, Naked Drums 2.4 -> 1.9, Unruly 1.6 -> 1.5, Big Rusty 1.3 -> 1.1.
+
+Known and not done: the first spike of the real crack, about 1 ms long, is 3-7 dB too weak in the highs, because the noise smears it out. On loud hits the echo-free drum's 278 Hz overtone is about 6 dB too weak.
+
+Page: `listen/Snares, all six kits.html` (`snare_kits_page.py`), new against before against the real drum.
+
 ## Next
-1. The user's ears on the two fixes; does the crack fade or stay on soft hits (no answer yet)?
-2. FL Studio snares, a tracker snare, and the explosion told that it is a snare (the user's order).
+1. The user's ears on all six kits; does the crack fade or stay on soft hits (no answer yet)?
+2. Then FL Studio snares, a tracker snare, and the explosion told that it is a snare: "we'll try fl studio and others after it's confirmed working on these".
