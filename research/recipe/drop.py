@@ -2,7 +2,7 @@
 1 load: mono, 44.1 kHz, starts at the strike, ends where the sound has fallen 60 dB for good, after .8 s at the latest (it rings on by itself; with 1.5 s the fitter lost a snare's main note).   2 fit: three starts side by side, the best one stays (fit.py, best.py). If it found less than 80 % of the low end as a wave, three more. A sample that stops while it still sounds is fitted only up to there and rings out by itself.   3 the wires are read from the recording (wires.py).
 4 click: the strike is made as sharp as in this one recording (tick.py); clipped tops and an old sampler's rate are read from the file and put on after the fit, like pedals (behave.finished).   5 what one hit can't show (how the drum changes with force, how hits differ) = the typical snare below, the same for every sound.
 -> ../out/recipe/drop/<name>.npz (recipe), .npy (what it learned from), <name>_extra.npz (click)
-Polishing by ear afterwards:   python drop.py set <name> gate=end release=.24   -> <name>_set.json; open_() plays the snare with it from then on. "set <name>" alone takes it away again"""
+Polishing by ear afterwards:   python drop.py set <name> gate=end release=.24   -> <name>_set.json; open_() plays the snare with it from then on. "set <name>" alone: as fitted"""
 import sys, os, re, json, subprocess, time, numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__)); OUT = HERE + '/../out/recipe/drop/'
 # the average of the six measured kits, rounded: how much the wires choke the ring on soft hits, how much the loudest hits crack instead of hiss. slide 0 and amount 1: only one drum of six asked for anything else
@@ -26,10 +26,11 @@ def finish(name, at):
     print(f'{name}: {len(r["lf"])} tones, wires after {1e3 * w["on"]:.0f} ms, main note {w["f0"]:.0f} Hz, click at {1e3 * c["at"]:.1f} ms; click still off by (four octaves, dB)', np.round(up, 1))
 DRIVE = 1.5          # dB into the ceiling, as on the tracker kicks
 KNOBS = ('wires', 'loose', 'gate', 'release', 'rattle', 'choke', 'loud', 'slide', 'amount')          # what can be set by ear, as behave.hit() names it
+CUT = dict(gate='end', release=.24)          # where a sample that stops while it still sounds starts from, until the user sets something else (their setting for Znare)
 def ends(name): return (len(np.load(OUT + name + '.npy')) - LEAD) / SR
 def mine(name):
     """what the user set by ear. gate=end closes the wires where the recording stops, so it moves along when the same sample is played lower (longer) or higher (shorter)"""
-    f = OUT + name + '_set.json'; v = json.load(open(f)) if os.path.exists(f) else {}; return dict(v, gate=ends(name)) if v.get('gate') == 'end' else v
+    f = OUT + name + '_set.json'; g = OUT + name + '_fin.npz'; v = json.load(open(f)) if os.path.exists(f) else dict(CUT) if os.path.exists(g) and np.load(g)['stops'] else {}; return dict(v, gate=ends(name)) if v.get('gate') == 'end' else v
 def open_(name, pedals=False, polish=True):
     """a dropped snare, ready to play: hit(r, 'snare', dB, seed, **kw). pedals: with the clipping and crunch that were read from the file. polish: with what the user set by ear"""
     from behave import load, handles, T, FIN; import wires as W

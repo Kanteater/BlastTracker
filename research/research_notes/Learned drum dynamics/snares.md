@@ -157,6 +157,13 @@ Measured after the verdict: the sample's hiss holds until about 160 ms, drops 6 
 
 **Idea:** fit tracker samples without the sampler's steps and let the crunch put them back.
 
+## Five FL Studio snares (hands-off, private test only)
+Page: `FL snares.html` (sliders per snare; the metal snare also with its real hits). Not judged yet. One sample each, nothing set: HQ Metal hit 6 of 8 (171 s), 808 (53 s), 909 (64 s), Ring Snare (97 s), Industrial 3 (93 s). At 80 % against their samples: within 1 dB per octave and moment nearly everywhere; worst 3 dB (808 at 500 Hz late, 909 at 1 kHz), Industrial 4 dB short at 8 kHz in the first 30 ms.
+
+New general rule: a sample that stops while it still sounds starts from the user's Znare setting (gate at its end, release 240 ms): 909 and Industrial here.
+
+**HQ Metal against its other seven hits** (`drop_real.py`; the kit is levelled, so strengths are guessed as even steps): recipe 3.1 dB off, the sample with only its volume changed 2.9. So by this measure our snare behaviour gains nothing on this kit. Down to about 40 % both stay about 2-3 dB off; the softest two real hits are 7-13 dB hissier over 2 kHz in the first 30 ms, which the recipe doesn't do (5-6 dB off). At 100 % the real one gains 7 dB at 1 kHz in the attack, ours 1. Nothing was tuned to it: kits like this misled us with the kicks.
+
 ## Next
 1. More new samples through `drop.py`; does the crack fade or stay on soft hits (no answer yet)?
 2. Then FL Studio snares, a tracker snare, and the explosion told that it is a snare: "we'll try fl studio and others after it's confirmed working on these".

@@ -1,7 +1,7 @@
 // The live wire knobs (knobs.py puts this on its page). Adds a hit's two layers up again as behave.hit() does, and ports engine.finish()
 document.addEventListener('DOMContentLoaded', () => {
   const SR = 44100, PRE = 90, el = i => document.getElementById(i), all = q => [...document.querySelectorAll(q)], raws = {};
-  const st = {n: Object.keys(W.names)[0], v: 'recipe'}; let last = null, loop = null, busy = 0;
+  const st = {n: Object.keys(W.names)[0], v: 'recipe'}, IDS = ['lv', 'de', 'ga', 're'], FIT = [0, 100, 500, 100], mem = {}, now = () => IDS.map(i => +el(i).value), put = v => IDS.forEach((i, j) => el(i).value = v[j]), first = n => W.names[n].saved ?? FIT, one = n => W.names[n].label.split(',')[0]; let last = null, loop = null, busy = 0;
   const raw64 = w => { const s = atob(w), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return ac.decodeAudioData(u.buffer).then(b => b.getChannelData(0)); };
   const pcm = (k, w) => raws[k] ??= raw64(w);
   const awake = async () => { ac ??= new AudioContext({sampleRate: SR}); if (ac.state != 'running') await ac.resume(); };
@@ -27,6 +27,7 @@ document.addEventListener('DOMContentLoaded', () => {
   async function hit(p, i, v = st.v, k = knobs()) {
     const q = W.names[st.n];
     if (v == 'sample') { const x = await pcm(st.n + 'x', q.x), g = q.xg * 10 ** (.21 * (p - 100) / 20) * W.norm; return x.map(s => s * g); }
+    if (v == 'real') { const k = Object.keys(q.real).reduce((a, b) => Math.abs(b - p) < Math.abs(a - p) ? b : a), x = await pcm(st.n + 'real' + k, q.real[k].x), g = q.real[k].g * 10 ** (.21 * (p - 100) / 20) * W.norm; return x.map(s => s * g); }
     const h = q.hits[p + '|' + i], r = await pcm(st.n + p + i + 'r', h.r), w = await pcm(st.n + p + i + 'w', h.w), g = gains(q, p, k, r.length), f = k.fin && q.fin.rate, m = h.m * (f ? W.drive : 1); let y = new Float32Array(r.length);
     for (let j = 0; j < y.length; j++) y[j] = m * (r[j] + g[j] * w[j]);
     if (f) y = finish(y, q.fin, .21 * (p - q.at));
@@ -53,12 +54,13 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   function show() {
     const k = knobs(), q = W.names[st.n]; el('lvo').textContent = (k.lv > 0 ? '+' : '') + k.lv + ' dB'; el('deo').textContent = Math.round(k.de * 100) + '%'; el('gao').textContent = k.ga === null ? 'off' : Math.round(k.ga * 1000) + ' ms'; el('reo').textContent = Math.round(k.re * 1000) + ' ms'; el('re').disabled = k.ga === null;
-    el('say').textContent = `${q.label}: level ${el('lvo').textContent}, decay ${el('deo').textContent}, gate ${el('gao').textContent}${k.ga === null ? '' : ', release ' + el('reo').textContent}, clipping and crunch ${k.fin ? 'on' : 'off'}`;
+    el('say').textContent = `${q.label}: level ${el('lvo').textContent}, decay ${el('deo').textContent}, gate ${el('gao').textContent}${k.ga === null ? '' : ', release ' + el('reo').textContent}${q.fin.rate ? ', clipping and crunch ' + (k.fin ? 'on' : 'off') : ''}`;
+    mem[st.n] = now(); el('fin').disabled = !q.fin.rate; all('[data-v=real]').forEach(b => b.hidden = !q.real); el('all').textContent = Object.keys(mem).filter(n => n != st.n && mem[n].join() != first(n).join()).map(n => `${W.names[n].label}: level ${mem[n][0]} dB, decay ${mem[n][1]}%, gate ${mem[n][2] >= 500 ? 'off' : mem[n][2] + ' ms, release ' + mem[n][3] + ' ms'}`).join(' · ');
     all('[data-n]').forEach(b => { const o = b.dataset.n == st.n; b.classList.toggle('pick', o); b.setAttribute('aria-pressed', o); }); all('[data-v]').forEach(b => { const o = b.dataset.v == st.v; b.classList.toggle('pick', o); b.setAttribute('aria-pressed', o); });
   }
   let wait; const moved = () => { show(); clearTimeout(wait); wait = setTimeout(refresh, 40); }, again = () => { if (!loop && last && !W.pat[last.dataset.p]) go(last); };
   for (const i of ['lv', 'de', 'ga', 're']) { el(i).addEventListener('input', moved); el(i).addEventListener('change', again); } el('fin').addEventListener('change', () => { moved(); again(); });
-  all('[data-n]').forEach(b => b.onclick = () => { const g = knobs().ga; if (g !== null) el('ga').value = Math.min(495, g * 1000 * W.names[b.dataset.n].stop / W.names[st.n].stop); st.n = b.dataset.n; moved(); again(); }); all('[data-v]').forEach(b => b.onclick = () => { st.v = b.dataset.v; moved(); again(); }); all('[data-p]').forEach(b => b.onclick = () => go(b));
-  all('[data-s]').forEach(b => b.onclick = () => { const v = {fit: [0, 100, 500, 100], stop: [0, 100, W.names[st.n].stop, 100], tight: [-3, 75, 200, 100], saved: W.names[st.n].saved ?? [0, 100, 500, 100]}[b.dataset.s]; ['lv', 'de', 'ga', 're'].forEach((i, j) => el(i).value = v[j]); moved(); again(); });
-  el('halt').onclick = () => { busy++; stop(); }; document.querySelector('[data-s=saved]').click(); show(); window.TEST = {hit, knobs, st, awake, pattern, loop: () => loop};
+  all('[data-n]').forEach(b => b.onclick = () => { const m = b.dataset.n, v = now(); mem[st.n] = v; if (one(m) == one(st.n)) put([v[0], v[1], v[2] >= 500 ? 500 : Math.min(495, v[2] * W.names[m].stop / W.names[st.n].stop), v[3]]); else put(mem[m] ?? first(m)); st.n = m; if (st.v == 'real' && !W.names[m].real) st.v = 'recipe'; moved(); again(); }); all('[data-v]').forEach(b => b.onclick = () => { st.v = b.dataset.v; moved(); again(); }); all('[data-p]').forEach(b => b.onclick = () => go(b));
+  all('[data-s]').forEach(b => b.onclick = () => { put({fit: FIT, stop: [0, 100, Math.min(495, W.names[st.n].stop), 240], tight: [-3, 75, 200, 240], saved: first(st.n)}[b.dataset.s]); moved(); again(); });
+  el('halt').onclick = () => { busy++; stop(); }; put(first(st.n)); show(); window.TEST = {hit, knobs, st, awake, pattern, loop: () => loop};
 });
