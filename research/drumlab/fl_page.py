@@ -3,7 +3,7 @@ import base64, glob, io, json, os, re, numpy as np, soundfile as sf
 from slap import kweight
 ROOT = os.path.expanduser('~/dev/FL Kicks/Drums/Kits/'); LEN = .7; SR = 44100; N = int(LEN * SR)
 num = lambda f: [int(z) for z in re.findall(r'\d+', os.path.basename(f))]
-KITS = [('Groove Bias', 'Groove Bias/kick 1 v*.wav', 1, 'very muffled: lows gone in 50 ms'), ('Rock', 'Rock/kick ??.wav', 0, 'muffled: 60 ms, natural loudness kept'), ('Jayce Lewis', 'Jayce Lewis/JL Kick Direct 1 *.wav', -1, 'muffled: 60 ms, close mic'),
+KITS = [('Groove Bias', 'Groove Bias/kick 1 v*.wav', 1, 'very muffled: lows gone in 50 ms'), ('Rock', 'Rock/kick ??.wav', 0, 'muffled: 60 ms, close mic'), ('Jayce Lewis', 'Jayce Lewis/JL Kick Direct 1 *.wav', -1, 'muffled: 60 ms, close mic'),
         ('HQ Rock', 'HQ Rock Kit/Kick 1 HQ Rock *.wav', -1, 'muffled: 70 ms, room sound included'), ('HQ Metal', 'HQ Metal Kit/Kick 1 HQ Metal *.wav', -1, 'in between: 100 ms, much more click'), ('HQ Jazz', 'HQ Jazz Kit/Kick 1 HQ Jazz *.wav', -1, 'ringy: 130 ms'), ('HQ Funk', 'HQ Funk Kit/Kick 1 HQ Funk *.wav', -1, 'ringy: 240 ms')]
 if __name__ == '__main__':
     D = []; H = ''
