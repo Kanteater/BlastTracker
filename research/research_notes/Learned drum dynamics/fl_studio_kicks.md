@@ -71,3 +71,25 @@ Three causes, none special to this kick:
 3. **Soft hits need a longer boom, which one hard hit can't show.** Hit 2, 70-160 ms, 25-60 Hz: the guess is 13-20 dB too quiet. Not fixed by 1 or 2; more tones even make the soft guesses slightly too high in pitch.
 
 Page: `research/listen/HQ Rock kick, 100 to 100 percent.html`, with an extra copy (24 tones, no variation). User's verdict: pending. 24 tones leave the first 110 ms as good as before (3.6 / 0.7 dB at hit 8), but other kicks haven't been tried with it.
+
+### The whoosh at 100% (23 Dec 2026)
+**User on the 100% page:** "probably worse than the first attempt. the ringing now sounds almost too high? but kind of wooshy or noisy in a way the original drum's ring isn't". Later: "300-500 sounds plausible for where it's happening".
+
+Found by splitting the copy into thump, ring and noise: from about 70 ms on, the NOISE layer at 320-450 Hz is 5-15 dB above the real drum. It is in all copies of this kick (8 or 24 ring tones, 75% or 100%). The thump and ring tones alone land within about 3 dB of the real drum there. Likely source (not proven): the lowest noise band is 200-400 Hz wide and gets whatever ring the tones didn't explain, spread evenly over the band.
+
+With the noise only above 450 Hz: 220-450 Hz, 100-250 ms after the hit, goes from 64 to 84% the same wave as the real hit (hit 6: 45 to 73%).
+
+**Other kicks.** The user doesn't remember hearing it there. 320-450 Hz against the rest of the ring, weighted like the ear, 70-250 ms, normal variation, dB:
+
+| | real | copy | copy, noise only above 450 Hz |
+|---|---|---|---|
+| HQ Rock 100% | -15 | -8 | -14 |
+| HQ Rock 75% | -17 | -9 | -17 |
+| Unruly 100% | -13 | -7 | -10 |
+| SM Drums 100% | -26 | -25 | -32 |
+| JMIND 80% | -16 | -6 | -14 |
+| DEMON 80% | -11 | -10 | -12 |
+
+So: SM Drums and DEMON have no audible excess (agrees with the user), and taking the noise out would hurt SM Drums. JMIND and Unruly do have it on paper, but the user didn't notice it. The cut at 450 Hz is therefore a TEST for finding the sound, not a fix to switch on everywhere. A real fix should land at the real drum's level, and be checked by ear on JMIND and Unruly.
+
+Page: `research/listen/HQ Rock kick, find the whoosh.html` (whoosh removed, whoosh alone). User's verdict: pending. Default method unchanged.
