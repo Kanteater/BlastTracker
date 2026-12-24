@@ -115,7 +115,7 @@ The first 110 ms and the guesses for other velocities are as good as before (wit
 Pages: `HQ Rock kick, whoosh fixed.html`, `JMIND kick, whoosh fixed.html`, `Unruly kick, whoosh fixed.html`. User's verdict: make it standard.
 
 ## Second test: Groove Bias from one hit, nothing adjusted (23 Dec 2026)
-Page: `research/listen/Groove Bias kick from one hit.html`. **User's verdict: pending.**
+Page: `research/listen/Groove Bias kick from one hit.html`. **User's verdict:** "overall the best plug and play fit yet". The lowest velocities of the recording have "a low ringing that doesn't actually sound like the drum but rather something resonating": treat them as defective, compare hits 6-12 only. Biggest weakness: "it's missing a bit of low end thump that the original samples have, even at 100% velocity. the fit sounds a bit high-passed".
 12 velocities, one take each, every hit levelled to full scale; set `groove24`. Learned from hit 9, told 75% (the same place as HQ Rock), `OUT=placedhalf bash place.sh groove muffled 9:0:5.25`. Standard engine: whoosh fix on, tom fix off. No trouble, 2.2% of the thump unexplained. Even velocity steps are an assumption again.
 
 Off from the real hits, dB, tone only:
@@ -133,3 +133,20 @@ Off from the real hits, dB, tone only:
 - Hit 11 is another round robin (64-92% alike with its neighbours) and stands out: 7.2.
 
 All pages are dark since today (`kit_page.html`, `fl_page.py`), at the user's request.
+
+### The missing thump (23 Dec 2026)
+Measured at the same loudness, hits 6-12 only. The deep lows (40-65 Hz) are right; the first 30 ms is right too. What is missing is the BODY after the punch, 65-105 Hz from 30 to 150 ms. Guess minus real, dB, at 30-60 / 60-100 / 100-150 ms:
+
+| real hit | guess from 8 | from 9 (the one heard) | from 10 | from 12 |
+|---|---|---|---|---|
+| 8 | 0 -1 0 | -5 -10 -7 | 0 -4 1 | 8 9 7 |
+| 10 | 3 2 -1 | -2 -5 -9 | 3 0 1 | 11 11 6 |
+| 11 | -5 -10 -8 | -12 -18 -15 | -5 -12 -6 | 2 0 -1 |
+| 12 | -7 -11 -9 | -12 -19 -14 | -7 -11 -7 | 1 -1 -1 |
+| average, others | -1 -2 -3 | -6 -12 -9 | -2 -5 -1 | 8 9 6 |
+
+- **Two causes.** (1) Hit 9 happens to be the thinnest of the real hits there: 60-100 ms against its punch -32 dB, its neighbours -22 to -26. A copy can only pass on what its one hit has. (2) On this drum the two hardest hits keep far more body (-14 dB) than all the others (-22 to -32), and the muffled setting doesn't have that.
+- (2) is not made into a rule: HQ Rock goes the other way (its guess for 100% had 7 dB too MUCH there), and it would be a rule from one drum.
+- Learning from hit 10 (told 83%) halves the gap, tone in the first 110 ms as good as from hit 9 (hits 6-12: 5.5 and 5.5 dB; from 12: 6.3). From hit 12 the hard hits are right and everything below has too much.
+- The full setting makes the lows slightly worse at 100% (all below 100 Hz -2.4 instead of -1.2 dB).
+- Page: `research/listen/Groove Bias kick, which hit to learn from.html` (from 9, 10, 12; `groove@10` in `kit_guess_page.py`, `ONLY=` picks the hits). Engine unchanged. **User's verdict: pending.**
