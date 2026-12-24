@@ -57,7 +57,7 @@ class Course:
 def left(s, r, h):
     """The recording minus its thump and ring."""
     n = len(h['x']); g = h['p'][2]; _, P = nz.cols(s, h['p'], n); a, d = r.size(g, r.dev.get((h['layer'], h['rep']), 0.)); m = np.exp((-r.d + 2j * np.pi * r.f) * r.sh.get((h['layer'], h['rep']), 0.)); return h['x'] - nz.tones(s, h['p'], n) - r.wave((a * m, d * m + 0 * a), h['p'], P, n)
-SLICES = {0: [(200, 250), (250, 320), (320, 400)], 1: [(400, 480), (480, 580), (580, 700)]}          # the two lowest noise bands, in narrower slices: a drum falls off steeply here, and evenly filled bands turned leftover ring into a whoosh above it
+SLICES = {0: [(200, 250), (250, 320), (320, 400)], 1: [(400, 480), (480, 580), (580, 700)]}          # the two lowest noise bands, in narrower slices: a drum falls off steeply here, and evenly filled bands turned leftover ring into a whoosh above it (standard since 23 Dec 2026; SLICED=0 in front builds a copy the old way)
 def slices(x):
     n = len(x); f = np.log(np.fft.rfftfreq(n, 1 / SR) + 1e-9); X = np.fft.rfft(x); ed = lambda a: np.clip((f - np.log(a)) / .1 + .5, 0, 1) * np.pi / 2; return {b: np.array([np.fft.irfft(X * np.sin(ed(lo)) * np.cos(ed(hi)), n) for lo, hi in q]) for b, q in SLICES.items()}
 def slice_shares(s, r, h):
@@ -181,7 +181,7 @@ def one(name, kind='open', out='borrowed', wobble=1., up=0., much=None, follow=1
     rng = np.random.default_rng(8); K = len(s.f); D = []; c = s.c[0]
     for o in b['off']:                                                                    # a hit's low-band departures -> gain and phase of every thump tone
         d = np.interp(np.log(s.f), MID[:4], np.nan_to_num(o[:4])); ph = np.interp(np.log(s.f), MID[:4], rng.standard_normal(4) * np.nanstd(b['off'][:, :4], 0) * .115); z = (c[:K] - 1j * c[K:2 * K]) * 10 ** (d / 20) * np.exp(1j * ph); D.append(np.r_[z.real, -z.imag, c[2 * K:] * 10 ** (np.nan_to_num(o[1]) / 20)] - c)
-    v = Wobble(np.array(D) * wobble, b['off'][:, 3:] * wobble, np.asarray(b['marks']) + up, b['sd']); G = np.linspace(-38., -16.5, 9) + up; G = np.unique(np.r_[G, -17.]) if up else G; floor = core.db(h['bg'] * .06) - 6; e0 = np.where(np.isfinite(h['E']), h['E'], floor); want = lambda g: np.maximum(e0 + trend(ch('W', g)), floor); s.course = course_of(s, r, [X], G); s.shares = slice_shares(s, r, h) if os.environ.get('SLICED') else None; low = core.db(h['bg'])[None] - 14; match(s, v, G, np.maximum(np.where(np.isfinite(h['M']), h['M'], low) + trend(ch('M', G)), low))
+    v = Wobble(np.array(D) * wobble, b['off'][:, 3:] * wobble, np.asarray(b['marks']) + up, b['sd']); G = np.linspace(-38., -16.5, 9) + up; G = np.unique(np.r_[G, -17.]) if up else G; floor = core.db(h['bg'] * .06) - 6; e0 = np.where(np.isfinite(h['E']), h['E'], floor); want = lambda g: np.maximum(e0 + trend(ch('W', g)), floor); s.course = course_of(s, r, [X], G); s.shares = slice_shares(s, r, h) if os.environ.get('SLICED', '1') != '0' else None; low = core.db(h['bg'])[None] - 14; match(s, v, G, np.maximum(np.where(np.isfinite(h['M']), h['M'], low) + trend(ch('M', G)), low))
     if up and getattr(s, 'clip', 0): harder(s, v, G, lambda g: trend(ch('M', g)))
     v.band = .7; s.up = up
     pickle.dump((s, v, dict(name=src, G=G, want=want(G), hit=(h['layer'], h['rep']), kind=kind, up=up, much=much)), open(f'{kicks.OUT}/any_{name}_{out}.pkl', 'wb')); print(f'{K} thump tones, {len(r.f)} ring tones ({time.time() - t:.0f}s)')
