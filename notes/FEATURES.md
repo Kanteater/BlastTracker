@@ -30,6 +30,7 @@ sample both happen in the plugin.
 | "How hard was this hit?" | Where your sample sits in the velocity range, usually about 80%. The engine works out softer *and* harder hits from there | In the plugin |
 | Reads old samples | Spots flat, clipped tops by itself and sets the Clipping knob. The old sample rate is read too, but only in the lab, from the tracker file itself | In the plugin, except the old sample rate |
 | **Drum or sample** | Switch a lane between the finished drum and the sample it came from, to compare them | In the plugin |
+| **Long snares** | *Known limit, to come back to.* A snare is learned from its first 0.8 seconds only, so a long sound made as a snare (the explosion, say) loses its tail. Kicks don't have this: if they're still loud after 0.8 seconds (less than 30 dB down), they're learned from the whole sound, up to 5 seconds. Snares were kept short because the fitter lost a real snare's main note when it got 1.5 seconds. Likely fix: give snares the same check as kicks (`make()` in `research/recipe/make.py`), then test it on the explosion and on a snare with a long ring | Idea |
 | **Straight from a tracker file** | Drop an .it file on a lane and pick one of its samples | Idea |
 | More drum types | More kinds of snare first, then toms, hats and cymbals | Agreed for snares, Idea for the rest |
 | Save and load recipes | Drum files (`.blastdrum`) in `~/dev/BlastTracker Drums`: pick one per lane, drop one in, or save your own version with its knobs. A project keeps its own copy | In the plugin |
