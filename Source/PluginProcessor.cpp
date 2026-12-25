@@ -719,6 +719,7 @@ void PIGTrackerAudioProcessor::setLaneSample (int laneIndex, std::unique_ptr<pt:
     }
     s.reset();   // old sample freed here, off the audio thread
     oldDrum.reset();
+    softSamples[(size_t) laneIndex].reset();
     ++songVersion;
 }
 
@@ -831,11 +832,41 @@ void PIGTrackerAudioProcessor::compareLane (int laneIndex, bool playSample)
     ++songVersion;
 }
 
-juce::String PIGTrackerAudioProcessor::makeLaneDrum (int laneIndex, int kind, int strength)
+bool PIGTrackerAudioProcessor::setSoftSample (int laneIndex, const juce::File& file, int number)
+{
+    if (laneIndex < 0 || laneIndex >= pt::kMaxLanes) return false;
+    auto s = number > 0 ? readTrackerSample (file, number) : readSample (file);
+    if (s == nullptr) return false;
+    softSamples[(size_t) laneIndex] = std::move (s);
+    return true;
+}
+
+void PIGTrackerAudioProcessor::clearSoftSample (int laneIndex)
+{
+    if (laneIndex >= 0 && laneIndex < pt::kMaxLanes) softSamples[(size_t) laneIndex].reset();
+}
+
+int PIGTrackerAudioProcessor::likelySoftStrength (int laneIndex, int strength) const
+{
+    auto level = [] (const pt::SampleData* s)          // dB, over the .4 s after its peak
+    {
+        if (s == nullptr || s->buffer.getNumSamples() == 0) return 0.0;
+        const auto& b = s->buffer; int peak = 0; float most = -1; double e = 0;
+        for (int i = 0; i < b.getNumSamples(); ++i) if (const float a = std::abs (b.getSample (0, i)); a > most) { most = a; peak = i; }
+        const int n = juce::jmax (1, (int) (.4 * s->sampleRate));
+        for (int i = peak; i < juce::jmin (peak + n, b.getNumSamples()); ++i) e += juce::square ((double) b.getSample (0, i));
+        return 10.0 * std::log10 (e / n + 1.0e-14);
+    };
+    const double quieter = level (lanes[(size_t) laneIndex].sample.get()) - level (softSamples[(size_t) laneIndex].get());
+    if (quieter < 3) return juce::jmin (20, strength - 5);          // evened out by whoever recorded it: can't tell
+    return juce::jlimit (0, strength - 5, 5 * juce::roundToInt ((strength - quieter / .21) / 5.0));          // 0 to 100 % is 21 dB
+}
+
+juce::String PIGTrackerAudioProcessor::makeLaneDrum (int laneIndex, int kind, int strength, int softStrength)
 {
     if (laneIndex < 0 || laneIndex >= pt::kMaxLanes || lanes[(size_t) laneIndex].sample == nullptr) return "There is no sample on this lane";
     const auto& ln = lanes[(size_t) laneIndex];
-    return maker.make (laneIndex, ln.sampleTicket, *ln.sample, kind, strength);
+    return maker.make (laneIndex, ln.sampleTicket, *ln.sample, kind, strength, softSamples[(size_t) laneIndex].get(), softStrength);
 }
 
 // The maker is done. If the lane has another sample by now, the drum only waits in the folder.

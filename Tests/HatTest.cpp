@@ -78,6 +78,32 @@ int main (int argc, char** argv)
     // The project
     { juce::MemoryBlock mb; p.getStateInformation (mb); auto q = std::make_unique<PIGTrackerAudioProcessor>(); q->setStateInformation (mb.getData(), (int) mb.getSize()); check (q->lane (4).drum != nullptr && q->lane (4).drum->recipe.notes.size() == p.lane (4).drum->recipe.notes.size() && q->lane (4).drum->kind == "open hat", "the project keeps it"); }
     { const auto f = hats.getChildFile ("Saved hat.blastdrum"); knob (K::Ring, 60); check (p.saveLaneDrum (4, f) && p.loadLaneDrum (4, f) && p.lane (4).drum->recipe.rings() && std::abs ((float) p.lane (4).drum->start["ring"] - 60) < .5f, "it can be saved with its knobs"); }
+    // From a hard and a soft hit
+    if (argc >= 6)
+    {
+        const juce::File hard (argv[4]), quiet (argv[5]); const auto silent = drums.getSiblingFile ("Silence.wav"); silent.deleteFile();
+        { juce::AudioBuffer<float> none (1, 20000); none.clear(); std::unique_ptr<juce::OutputStream> os (silent.createOutputStream().release()); juce::WavAudioFormat f; auto w = f.createWriterFor (os, juce::AudioFormatWriterOptions().withSampleRate (44100).withNumChannels (1).withBitsPerSample (16)); w->writeFromAudioSampleBuffer (none, 0, 20000); }
+        auto wait = [&] { const double t = now(); while (now() - t < 90 && (p.makerState (6).what == S::Working || p.makerState (6).what == S::Waiting)) messages (.1); messages (.5); return now() - t; };
+        p.loadLaneSample (6, hard); p.selectedLane = 6; ++p.songVersion; picture ("two_empty.png");
+        check (p.softSample (6) == nullptr && ! p.setSoftSample (6, drums.getSiblingFile ("nothing.wav")) && p.setSoftSample (6, silent) && p.makeLaneDrum (6, 4, 90, 20).isEmpty(), "a silent soft hit is taken on"); wait();
+        check (p.makerState (6).what == S::Failed && p.makerState (6).text.containsIgnoreCase ("soft"), "and refused with a reason: " + p.makerState (6).text); ++p.songVersion; picture ("two_failed.png");
+        check (p.setSoftSample (6, quiet), "a soft hit loads"); const int at = p.likelySoftStrength (6, 90); check (at >= 0 && at <= 30, "its strength is guessed: " + juce::String (at) + " %"); ++p.songVersion; picture ("two_ready.png");
+        check (p.makeLaneDrum (6, 4, 90, at).isEmpty(), "the pair is taken on"); const double took = wait(); const auto* two = p.lane (6).drum.get();
+        check (two != nullptr && two->recipe.twoHits && std::abs (two->recipe.soft.at - at) < .5, "it becomes a drum with two hits (" + juce::String (took, 0) + " s), " + p.makerState (6).text);
+        if (two != nullptr)
+        {
+            auto level = [] (const Sound& v, double a, double q, double f0, double f1) { double e = 1e-14; const int i = (int) (a * 48000), n = (int) (q * 48000); for (double f = f0; f < f1; f += 25) { double c = 0, s = 0; for (int k = 0; k < n; k += 1) { const double w = .5 - .5 * std::cos (6.283185307 * k / n), x = 6.283185307 * f * k / 48000; c += w * v[(size_t) (i + k)] * std::cos (x); s += w * v[(size_t) (i + k)] * std::sin (x); } e += c * c + s * s; } return 10 * std::log10 (e); };
+            auto hiss = [&] (const Sound& v) { return level (v, .03, .1, 5000, 10000) - level (v, .03, .1, 500, 3000); };
+            auto at64 = [&] (int v) { clear(); put (0, 6, v); return song (1.5); };
+            auto knob6 = [&p] (int k, float v) { auto* q = p.params.getParameter (PIGTrackerAudioProcessor::knobParamId (6, k)); q->setValueNotifyingHost (q->convertTo0to1 (v)); };
+            const auto loud = at64 (64), mid = at64 (32), low = at64 (5); check (song (1.5) == low, "the same on every play");
+            check (hiss (mid) < hiss (loud) - 2 && hiss (low) < hiss (mid) - 2, "the hiss dies down on softer hits: " + juce::String (hiss (loud), 1) + ", " + juce::String (hiss (mid), 1) + ", " + juce::String (hiss (low), 1) + " dB against the ringing");
+            knob6 (K::Dynamics, 0); const auto flat = at64 (5); p.resetLaneDrum (6); check (std::abs (hiss (flat) - hiss (loud)) < 2, "Dynamics at 0: the tone of the hard hit at any strength: " + juce::String (hiss (flat), 1));
+            juce::MemoryBlock mb; p.getStateInformation (mb); auto q = std::make_unique<PIGTrackerAudioProcessor>(); q->setStateInformation (mb.getData(), (int) mb.getSize()); check (q->lane (6).drum != nullptr && q->lane (6).drum->recipe.twoHits, "the project keeps it");
+            const auto f = hats.getChildFile ("Saved pair.blastdrum"); check (p.saveLaneDrum (6, f) && p.loadLaneDrum (6, f) && p.lane (6).drum->recipe.twoHits, "it can be saved and loaded");
+            p.loadLaneSample (6, hard); check (p.softSample (6) == nullptr, "another sample on the lane: the soft hit goes");
+        }
+    }
     std::cout << (failures == 0 ? "ALL PASSED" : "FAILURES: " + std::to_string (failures)) << std::endl;
     return failures;
 }

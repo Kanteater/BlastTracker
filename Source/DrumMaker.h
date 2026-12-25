@@ -21,6 +21,8 @@ public:
         return k;
     }
 
+    static bool isHat (int kind) { return kind == (int) kinds().size() - 1; }
+
     struct State
     {
         enum What { Idle, Waiting, Working, Failed } what = Idle;
@@ -43,7 +45,8 @@ public:
 
     // ticket: comes back with the result, so the lane can tell whether it still wants it.
     // Returns what went wrong, or nothing.
-    juce::String make (int lane, juce::uint32 ticket, const SampleData& sample, int kind, int strength)
+    // soft: a soft hit of the same thing, struck at softStrength. Only open hats and cymbals learn from it.
+    juce::String make (int lane, juce::uint32 ticket, const SampleData& sample, int kind, int strength, const SampleData* soft = nullptr, int softStrength = 20)
     {
         if (! available()) return "The drum maker isn't on this computer";
         Job j;
@@ -53,21 +56,11 @@ public:
         j.folder = lab().getSiblingFile ("out").getChildFile ("recipe/made/jobs/" + juce::Uuid().toString());
         if (! j.folder.createDirectory()) return "Couldn't write to " + j.folder.getFullPathName();
 
-        // Its own copy, so the file can be moved or the lane changed meanwhile.
-        if (sample.file.existsAsFile())
+        if (const auto e = keepCopy (sample, j.folder, "sample", j.sample); e.isNotEmpty()) return e;
+        if (soft != nullptr && isHat (kind))
         {
-            j.sample = j.folder.getChildFile ("sample" + sample.file.getFileExtension());
-            if (! sample.file.copyFileTo (j.sample)) return "Couldn't copy " + sample.file.getFileName();
-            j.number = sample.number;
-        }
-        else
-        {
-            j.sample = j.folder.getChildFile ("sample.wav");
-            std::unique_ptr<juce::OutputStream> os (j.sample.createOutputStream().release());
-            juce::WavAudioFormat wav;
-            auto w = os == nullptr ? nullptr : wav.createWriterFor (os, juce::AudioFormatWriterOptions().withSampleRate (sample.sampleRate)
-                                                                            .withNumChannels (sample.buffer.getNumChannels()).withBitsPerSample (32));
-            if (w == nullptr || ! w->writeFromAudioSampleBuffer (sample.buffer, 0, sample.buffer.getNumSamples())) return "Couldn't write the sample";
+            if (const auto e = keepCopy (*soft, j.folder, "soft", j.soft); e.isNotEmpty()) return e;
+            j.softStrength = juce::jlimit (0, j.strength - 5, softStrength);
         }
 
         cancel (lane);
@@ -109,8 +102,8 @@ private:
     struct Job
     {
         int lane = 0; juce::uint32 ticket = 0;
-        juce::String kind, name; int strength = 80, number = 0;      // number: which sample of a tracker file
-        juce::File folder, sample;
+        juce::String kind, name, sample, soft; int strength = 80, softStrength = 20;      // sample, soft: a path, or path:3 for a sample of a tracker file
+        juce::File folder;
         bool started = false, cancelled = false;
     };
 
@@ -119,6 +112,26 @@ private:
     std::array<juce::String, kMaxLanes> failed;
     State now;
     std::vector<Result> results;
+
+    // Its own copy, so the file can be moved or the lane changed meanwhile.
+    static juce::String keepCopy (const SampleData& s, const juce::File& folder, const juce::String& name, juce::String& path)
+    {
+        if (s.file.existsAsFile())
+        {
+            const auto f = folder.getChildFile (name + s.file.getFileExtension());
+            if (! s.file.copyFileTo (f)) return "Couldn't copy " + s.file.getFileName();
+            path = f.getFullPathName() + (s.number > 0 ? ":" + juce::String (s.number) : juce::String());
+            return {};
+        }
+        const auto f = folder.getChildFile (name + ".wav");
+        std::unique_ptr<juce::OutputStream> os (f.createOutputStream().release());
+        juce::WavAudioFormat wav;
+        auto w = os == nullptr ? nullptr : wav.createWriterFor (os, juce::AudioFormatWriterOptions().withSampleRate (s.sampleRate)
+                                                                        .withNumChannels (s.buffer.getNumChannels()).withBitsPerSample (32));
+        if (w == nullptr || ! w->writeFromAudioSampleBuffer (s.buffer, 0, s.buffer.getNumSamples())) return "Couldn't write the sample";
+        path = f.getFullPathName();
+        return {};
+    }
 
     static juce::File home (const char* path) { return juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile (path); }
 
@@ -161,8 +174,9 @@ private:
         const auto drums = drumfile::folderFor (job.kind);
         if (! drums.createDirectory()) return "Couldn't make the folder " + drums.getFullPathName();
 
-        const juce::StringArray args { python().getFullPathName(), lab().getChildFile ("make.py").getFullPathName(), job.sample.getFullPathName() + (job.number > 0 ? ":" + juce::String (job.number) : juce::String()), job.kind,
-                                       juce::String (job.strength), job.name, drums.getFullPathName(), job.folder.getFullPathName() };
+        juce::StringArray args { python().getFullPathName(), lab().getChildFile ("make.py").getFullPathName(), job.sample, job.kind,
+                                 juce::String (job.strength), job.name, drums.getFullPathName(), job.folder.getFullPathName() };
+        if (job.soft.isNotEmpty()) { args.add (job.soft); args.add (juce::String (job.softStrength)); }
         juce::ChildProcess p;
         if (! p.start (args, 0)) return "Couldn't start the drum maker";
 

@@ -264,12 +264,19 @@ struct Recipe
     // An open hat or cymbal: up to a thousand steady notes, each fading by itself (hats_open.py). Kept
     // apart from the tones: they have no pitch drop and no curves of their own, only one per band
     // (lift, dB), so they cost next to nothing.
-    struct Note { double f = 1000, d = 10, db = -60, phase = 0; int band = 0; };
+    struct Note { double f = 1000, d = 10, db = -60, phase = 0; int band = 0; double d2 = 10, db2 = -60; };          // d2, db2: in the soft hit
     std::vector<Note> notes;
     std::array<Row, kBands> lift {};
     double droop = 0;                     // dB per s^2: fades faster and faster (a pedal that keeps closing)
     double noteSpread = 2, noteTurn = .25;          // how much a note's level (dB) and phase (half turns) differ from hit to hit
     bool rings() const { return ! notes.empty(); }
+
+    // Learned from a soft hit as well (hats_two.py): what is above is the hard one, this the soft one. Every
+    // strength between them is worked out, straight in dB; softer or harder than both, only the volume changes.
+    struct SoftHit { double at = 20, droop = 0; std::array<Row, kBands> e {}, lift {}; std::array<double, kBands> eSlope {}; };
+    SoftHit soft;
+    bool twoHits = false;
+    double softly (double strength, double dynamics) const { return twoHits ? std::clamp (dynamics * (at - strength) / std::max (at - soft.at, 1.0), 0.0, 1.0) : 0.0; }
 
     bool wires = false, click = false;
     double on = .01, f0 = 190, half = 95, depth = 0, phase = 0;
@@ -319,7 +326,7 @@ struct Recipe
         if (notes.size() > (size_t) kMaxNotes) notes.resize ((size_t) kMaxNotes);
         for (auto& n : notes) n.band = (int) std::clamp (std::round (3.0 * std::log2 (n.f / 25.0)), 0.0, kBands - 1.0);
         std::stable_sort (notes.begin(), notes.end(), [] (const Note& a, const Note& b) { return a.band != b.band ? a.band < b.band : a.d < b.d; });          // neighbours share a curve and end about together
-        for (int i = 0; i < kBands; ++i) eSlope[(size_t) i] = slopeOf (e[(size_t) i].data(), nk);
+        for (int i = 0; i < kBands; ++i) { eSlope[(size_t) i] = slopeOf (e[(size_t) i].data(), nk); soft.eSlope[(size_t) i] = slopeOf (soft.e[(size_t) i].data(), nk); }
         for (int k = 0; k < kKnots; ++k) moment (KT[(size_t) k], mj[(size_t) k], mv[(size_t) k]);
         moment (clickAt, clickJ, clickU);
         if (click)          // lined up by the peak it has as fitted: one with two peaks nearly the same height would jump about otherwise
@@ -560,6 +567,7 @@ public:
         const double ring = std::max (.05, k.ring), vary = k.variation;
         const double noise = k.noise <= -30 ? -200 : k.noise, tone = k.tone <= -30 ? -200 : k.tone;
         const int nT = (int) r.tones.size();
+        const double softly = r.softly (p, k.dynamics);          // 0 = the hard hit it learned from, 1 = the soft one
 
         // All of the hit's chances are drawn first and always in the same order, so that
         // turning a knob doesn't deal new ones.
@@ -641,6 +649,7 @@ public:
             for (int i = 0; i < kKnots; ++i)
             {
                 baseR[(size_t) b][(size_t) i] = (float) (curve (r.e[(size_t) b], i) + std::min (r.eSlope[(size_t) b], -120.0) * past[(size_t) i]);
+                if (softly > 0) baseR[(size_t) b][(size_t) i] = (float) lerp ((double) baseR[(size_t) b][(size_t) i], curve (r.soft.e[(size_t) b], i) + std::min (r.soft.eSlope[(size_t) b], -120.0) * past[(size_t) i], softly);
                 if (w && ring != 1.0)          // the wires have a decay knob of their own
                 {
                     int a; double v; find (KT[(size_t) i], r.nk, a, v);
@@ -759,13 +768,14 @@ public:
         if (r.rings())
         {
             Rng deal (Rng::mix (seed ^ 0x9ae16a3b2f90404full));          // chances of their own, so other drums' hits stay as they were
-            droop = r.droop; noteRing = ring;
+            droop = lerp (r.droop, r.soft.droop, softly); noteRing = ring;
             for (int b = 0; b < kBands; ++b)
             {
                 int fi; double fu; place13 (bandHz (b) * pitch, fi, fu); float most = -400;
                 for (int i = 0; i < kKnots; ++i)
                 {
-                    const float v = (float) (curve (r.lift[(size_t) b], i) + lerp (allK[(size_t) fi][(size_t) i], allK[(size_t) fi + 1][(size_t) i], fu));
+                    const double own = curve (r.lift[(size_t) b], i);
+                    const float v = (float) ((softly > 0 ? lerp (own, (double) curve (r.soft.lift[(size_t) b], i), softly) : own) + lerp (allK[(size_t) fi][(size_t) i], allK[(size_t) fi + 1][(size_t) i], fu));
                     liftK[(size_t) i][(size_t) b] = v; most = std::max (most, v);
                 }
                 liftMost[(size_t) b] = most;
@@ -777,9 +787,9 @@ public:
                 if (f > nyquist) continue;
                 if (in == 8 || groups[(size_t) nGroups - 1].band != n.band) { auto& g = groups[(size_t) nGroups++]; g = {}; g.band = n.band; g.re = 1.0f; g.cr = 1.0f; in = 0; }
                 auto& g = groups[(size_t) nGroups - 1];
-                const double db = n.db + tone + felt (n.f) + d + vary * r.noteSpread * z * std::clamp (std::log2 (n.f / 300.0) / 1.5, .2, 1.0);
+                const double db = lerp (n.db, n.db2, softly) + tone + felt (n.f) + d + vary * r.noteSpread * z * std::clamp (std::log2 (n.f / 300.0) / 1.5, .2, 1.0);
                 const double ph = n.phase + vary * r.noteTurn * kPi * u * std::clamp (std::log2 (n.f / 350.0), 0.0, 1.0), a = 2.0 * kPi * f * h;
-                g.amp[in] = (float) std::exp (kDb * db); g.d[in] = (float) n.d;
+                g.amp[in] = (float) std::exp (kDb * db); g.d[in] = (float) (softly > 0 ? n.d * std::pow (n.d2 / n.d, softly) : n.d);
                 g.re[in] = (float) std::cos (ph); g.im[in] = (float) std::sin (ph); g.cr[in] = (float) std::cos (a); g.ci[in] = (float) std::sin (a);
                 noteDb[(size_t) (nGroups - 1)][(size_t) in++] = (float) db;
             }

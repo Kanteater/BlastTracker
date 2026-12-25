@@ -163,3 +163,9 @@ splash 6.6 / 5.6 / 4.8; ride 3.5 / 2.9 / 2.7; crash 3.6 / 2.9 / 3.2; bell 5.6 / 
 - Any recipe is 1-3 dB off even on the hit it learned from, so 2.5-3 is about as good as this measure gets.
 - Ringing follows: splash at -16 dB 86-92 % (real 94), softest 96 (95); crash softest 68 (74), one hit 41.
 - Holding every band at the halfway loudness in the middle: no closer, taken out. A note gone by 10, 20 or 40 dB: 10 and 20 alike, 40 worse.
+
+### Two hits in the plugin (25 December 2026, `hats_two.py`)
+- **Why dp open and china 2 were worse:** the soft hit was 31-32 dB down, further than the plugin plays (0-100 % = 21 dB), and the tone had changed almost fully by -16 dB. Now the softest hit within 21 dB. Then the notes: only 1000 of both hits' notes are kept, and what was dropped left holes; the noise and the bands' curves are now worked out again for the notes that are kept.
+- Hits between, down to -21 dB (one hit / recording turned down / two hits): splash 6.6 / 5.6 / 4.5; bell 5.6 / 4.9 / 3.5; dp open 4.0 / 3.8 / 3.6; ride 3.5 / 2.9 / 2.9; china 3.7 / 3.0 / 2.1; crash 2 7.0 / 6.0 / 5.0; crash 3.9 / 3.2 / 2.8; china 2 6.9 / 6.9 / 5.5; sizzle 3.6 / 3.0 / 3.0; rusty open 3.1 / 2.7 / 2.8; unruly open 3.8 / 3.9 / 4.1.
+- The plugin's engine against the lab: the notes the same wave (-31 to -58 dB), whole hits 0.5-1.5 dB off, a little quiet (-0.1 to -1.1). Starting a hit 54-72 us, .9-1.5 % of a core.
+- The user's three hats, old -> new against real hits of the same strength: Rusty 3.1 -> 2.8 (softest 2.9 -> 1.8), dp 3.6 -> 3.3 (4.4 -> 2.7), Unruly 3.7 -> 3.6 (softest 6.7 -> 3.0, but 9-12 dB down 3.8 -> 4.6: this hat changes late, a straight line is too early). The one-hit versions are in `out/recipe/hats/one-hit/`.

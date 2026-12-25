@@ -132,6 +132,11 @@ BlastTracker II (libopenmpt). All planned features, with where each one stands:
   for bit what they were (`run_same_sound.sh`). Found by `research/recipe/hats_open.py`, written by `hats_make.py`, compared
   with the engine by `hats_check.py` (notes: the same wave, 31 to 46 dB down; whole hits within 1 dB on average). 65 to 85 us to
   start, 1.3 to 2.2 % of a core while one rings. Test: `run_hat_test.sh`.
+- **Two hits** (`Recipe::soft`, `twoHits`, file version 3): the same notes with a second level and fade each, and second noise,
+  lift and droop, from a soft hit. `softly()` gives how far a hit is from the hard one (0) to the soft one (1), straight in dB,
+  times Dynamics; harder or softer than both only changes the volume. Worked out once at the start of a hit, so it costs
+  nothing extra. Made by `hats_two.py`; `make.py` takes the soft sample and its strength as two more arguments. The soft
+  sample (`softSamples`) belongs to the lane until it gets another sample and isn't saved with the project.
 - **Drum folders** (`drumfile::folders/in/all/find`): plain folders, up to four deep. A drum is called what its
   file is called. A project holds the whole drum, so moving or renaming a file never breaks one; a moved file is
   found again by its name. Questions are drawn inside the plugin's window (`Question` in DrumPanel.h). JUCE's

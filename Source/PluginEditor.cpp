@@ -111,30 +111,17 @@ void LaneStrip::load (const juce::File& f)
 
 void LaneStrip::showTrackerSamples (const juce::File& f)
 {
-    juce::String error;
-    const auto samples = proc.trackerSamples (f, error);
     if (onSelect) onSelect (lane);
-    if (onMessage) onMessage (error);
-    if (samples.empty()) return;
-
-    juce::PopupMenu m;
-    m.addSectionHeader (f.getFileName() + ": which sample?");
-    for (const auto& s : samples)
-    {
-        auto text = juce::String (s.number).paddedLeft ('0', 2) + "  " + s.name;
-        if (s.problem.isNotEmpty()) text << "  (" << s.problem << ")";
-        else text << "    " << juce::String (s.seconds, 2) << " s" << (s.hits > 0 ? ", " + juce::String (s.hits) + (s.hits == 1 ? " hit" : " hits") : juce::String (", not used"));
-        m.addItem (s.number, text, s.problem.isEmpty());
-    }
     juce::Component::SafePointer<LaneStrip> safe (this);
-    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&nameButton), [safe, f] (int id)
+    const auto error = DrumPanel::askForTrackerSample (proc, f, "which sample?", nameButton, [safe, f] (int id)
     {
-        if (safe == nullptr || id == 0) return;
+        if (safe == nullptr) return;
         const bool ok = safe->proc.loadLaneTrackerSample (safe->lane, f, id);
         if (safe->onMessage) safe->onMessage (ok ? juce::String() : "Couldn't read that sample");
         safe->refresh();
         if (safe->onSelect) safe->onSelect (safe->lane);
     });
+    if (onMessage) onMessage (error);
 }
 
 void LaneStrip::tick()

@@ -33,7 +33,10 @@ def most_heard(B, X, keep):
 def learn(x, most=20, bend=True, old=False, up=1.4, keep=1000):
     c = droop(x) if bend else 0.; g = droops(c, len(x)); m = int(np.searchsorted(KT, (len(x) - LEAD) / SR)); X = power(x, m); B = find(x / g, most=most)
     if not len(B): raise ValueError('nothing in this sound rings')
-    B = most_heard(sizes(x / g, B), X, keep); y = play(B, len(x)) * g; Y = power(y, m); early = KT[:m] < T0          # before the notes were measured they may be too loud
+    return around(x, most_heard(sizes(x / g, B), X, keep), c, X, m, old, up)
+def around(x, B, c, X=None, m=None, old=False, up=1.4):
+    """the notes B are settled: how loud they are over time, and the noise that fills up the rest"""
+    g = droops(c, len(x)); m = m or int(np.searchsorted(KT, (len(x) - LEAD) / SR)); X = power(x, m) if X is None else X; y = play(B, len(x)) * g; Y = power(y, m); early = KT[:m] < T0          # before the notes were measured they may be too loud
     if old: duck = np.where(early, np.minimum(1, X / np.maximum(Y, 1e-20)), 1.); N = np.where(early, np.maximum(X - duck * Y, .02 * X), np.minimum(power(x - y, m), X))
     else:          # the noise only fills up what the notes leave open. Where the notes ring too long they are turned down, where they fall short they come up by 1.5 dB at most
         soft = lambda P: np.exp(np.array([np.convolve(np.pad(q, 1, 'edge'), (.25, .5, .25), 'valid') for q in np.log(P + 1e-20)])); Xs, Ys = np.where(early, X, soft(X)), np.where(early, Y, soft(Y)); duck = np.minimum(np.where(early, 1, up), Xs / np.maximum(Ys, 1e-20)); N = np.maximum(Xs - duck * Ys, np.where(early, .02, .003) * Xs)

@@ -1,5 +1,5 @@
 #!/bin/zsh
-# After building Shared Code (Release):  BLASTTRACKER_DRUMS=<folder> Tests/run_hat_test.sh <hat sample> <kick sample> <a finished open hat>
+# After building Shared Code (Release):  BLASTTRACKER_DRUMS=<folder> Tests/run_hat_test.sh <hat sample> <kick sample> <a finished open hat> [<a hard hit> <a soft hit>]
 set -e
 cd "$(dirname "$0")/.."
 OUT="${TMPDIR:-/tmp}/pig_hat_test"

@@ -106,7 +106,12 @@ public:
     void compareLane (int lane, bool playSample);                 // the lane's sample instead of its drum, or back
 
     // A drum made from the lane's sample, in the background. When it's ready the lane plays it.
-    juce::String makeLaneDrum (int lane, int kind, int strength); // returns what went wrong, or nothing
+    juce::String makeLaneDrum (int lane, int kind, int strength, int softStrength = 20); // returns what went wrong, or nothing
+    // A soft hit of what is on the lane, for the maker. It isn't played, isn't saved with the project, and goes when the lane gets another sample.
+    bool setSoftSample (int lane, const juce::File& file, int number = 0);
+    void clearSoftSample (int lane);
+    const pt::SampleData* softSample (int lane) const { return softSamples[(size_t) lane].get(); }
+    int likelySoftStrength (int lane, int strength) const;        // from how much quieter it is
     void cancelLaneDrum (int lane) { maker.cancel (lane); }
     pt::DrumMaker::State makerState (int lane) const { return maker.state (lane); }
     std::function<void (const juce::String&)> onMakerMessage;     // the editor sets this while it's open
@@ -160,6 +165,7 @@ private:
     uint64_t handHits = 0;   // hits that aren't in the song (typed, or played while stopped) just count up
     juce::AudioFormatManager formats;
     pt::DrumMaker maker;
+    std::array<std::unique_ptr<pt::SampleData>, pt::kMaxLanes> softSamples;
     void drumMade (const pt::DrumMaker::Result& r);
 
     // Rows-per-beat changes are computed from the pattern as it was before the

@@ -104,7 +104,7 @@ inline std::unique_ptr<DrumData> read (const juce::String& text, const juce::Fil
 {
     using namespace drum;
     const auto j = juce::JSON::parse (text);
-    if (j["format"].toString() != "BlastTracker drum" || (int) j["version"] > 2) return nullptr;
+    if (j["format"].toString() != "BlastTracker drum" || (int) j["version"] > 3) return nullptr;
     const auto tones = j["tones"], noise = j["noise"], bend = j["bend"], how = j["behaviour"], wires = j["wires"], click = j["click"], fin = j["finish"], loud = j["loudness"];
     if (noise.size() != kBands || loud["db"].size() != kDrives) return nullptr;
 
@@ -137,8 +137,16 @@ inline std::unique_ptr<DrumData> read (const juce::String& text, const juce::Fil
         const auto f = hat["f"], dd = hat["d"], db = hat["db"], ph = hat["phase"];
         for (int i = 0; i < juce::jmin (kMaxNotes, f.size(), dd.size(), juce::jmin (db.size(), ph.size())); ++i)
             r.notes.push_back ({ number (f[i], 1, 22050, 1000), number (dd[i], .05, 1.0e5, 10), number (db[i], -400, 40, -400), number (ph[i], -10, 10) });
+        for (auto& n : r.notes) { n.d2 = n.d; n.db2 = n.db; }
         rows (hat["lift"], r.lift);
         r.droop = number (hat["droop"], -1000, 0); r.noteSpread = number (hat["spread"], 0, 12, 2); r.noteTurn = number (hat["turn"], 0, 1, .25);
+        if (const auto soft = hat["soft"]; soft.isObject() && soft["d"].size() >= (int) r.notes.size() && soft["db"].size() >= (int) r.notes.size() && soft["noise"].size() == kBands)
+        {
+            r.twoHits = true;
+            r.soft.at = juce::jmin (number (soft["at"], 0, 100, 20), r.at - 5.0); r.soft.droop = number (soft["droop"], -1000, 0);
+            for (size_t i = 0; i < r.notes.size(); ++i) { r.notes[i].d2 = number (soft["d"][(int) i], .05, 1.0e5, 10); r.notes[i].db2 = number (soft["db"][(int) i], -400, 40, -400); }
+            rows (soft["noise"], r.soft.e); rows (soft["lift"], r.soft.lift);
+        }
     }
     if (wires.isObject())
     {
