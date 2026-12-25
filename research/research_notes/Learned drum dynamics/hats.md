@@ -142,3 +142,9 @@ Also 20 notes a strip instead of 12 (1390-1540 notes). Now the dry hat is within
 - **How many notes?** Only the most audible ones kept, the noise filling up the rest: Rusty and Unruly are as close with 500 as with 1500 (even 350); the dry one gets noisier (noise at .1-.5 s: 12 % with 1510, 14 with 1000, 22 with 500, 34 with 250). So 1000 at most.
 - Crash (two), ride: 2.1-2.9 dB off by band and moment, same method, nothing changed. jmind's O-Hihat 3.3, a closed hat 1.7.
 - The first 5 ms under 200 Hz are 5-15 dB too quiet (the stick's thump, 15-25 dB under the hat): the notes start at 180 Hz and the noise bands down there can't start that fast. Left alone.
+
+### Cymbals (25 December 2026, `cymbals.py`, page "First cymbals")
+Eight, each from one real hit, played by the plugin's engine. Average difference by band and moment, same hit / 40 % / 15 % (in brackets: the recording only turned down):
+crash 1.7 / 3.5 (2.7) / 4.1 (4.0); sizzle 2.2 / 4.6 (3.1) / 4.4 (3.5); crash 2 2.7 / 5.3 (4.9) / 5.3 (5.2); china 1.9 / 3.9 (2.9) / 4.3 (2.8); china 2 4.4 / 8.0 (5.4) / 7.8 (5.4); splash 4.1 / 5.9 (3.5) / 9.9 (8.6); ride 2.2 / 3.5 (2.5) / 4.7 (3.6); bell 1.5 / 2.2 (1.7) / 5.1 (4.0).
+- Soft hits are never closer than the recording turned down: the shared "soft = a little duller" rule doesn't predict a cymbal. At 15 % the first .1 s over 8 kHz moves -12 (ride) to +5 dB (crash 2) in real ones, -1 to -3 in ours.
+- China 2 and the splash are off on the hard hit already; not looked into.
