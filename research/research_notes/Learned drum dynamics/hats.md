@@ -156,3 +156,10 @@ The user heard it: on soft hits the hiss of many notes dies down and a bell-like
 - **The recipe can hold a soft cymbal:** learned from the softest hit itself it is 0.8-2.2 dB off, with the right share of ringing (splash 94 of 95 %). Two real hits of that strength differ by 1.0-3.4.
 - **It can't be guessed from the hard hit:** 48 combinations of rules (short notes lose more, weak notes lose more, noise loses more, duller), none better on average than today's (4.9 dB; the recording turned down 4.6). The average change of the other cymbals doesn't help either (4.5).
 - **A soft hit as well as a hard one does:** the change of the cymbal itself, straight in dB: 2.1 dB. Hard + softest blended for the hits between: 2.9 (recording turned down 4.3), measured on recordings, not on recipes yet.
+
+### Two hits, a hard and a soft one (`cymbals_two.py`, page "Soft cymbals", 25 December 2026)
+Each note gets two levels and two fades (about 500-720 of 1000 notes are found in both hits; one that only one hit has is 20 dB down in the other), the noise two sets of curves; between them straight in dB. At most 1000 notes, as before. Real hits between, which it never saw (one hit = plugin now / recording turned down / two hits):
+splash 6.6 / 5.6 / 4.8; ride 3.5 / 2.9 / 2.7; crash 3.6 / 2.9 / 3.2; bell 5.6 / 4.8 / 3.4; china 3.4 / 2.7 / 2.5; crash 2 7.2 / 6.5 / 4.8; sizzle 3.3 / 2.6 / 3.3; rusty open 3.2 / 2.9 / 2.7; unruly open 4.1 / 4.3 / 3.6. **Not better: dp open 4.4 / 4.3 / 7.4, china 2 6.6 / 6.7 / 7.1** (softest hits 31-32 dB down; not looked into).
+- Any recipe is 1-3 dB off even on the hit it learned from, so 2.5-3 is about as good as this measure gets.
+- Ringing follows: splash at -16 dB 86-92 % (real 94), softest 96 (95); crash softest 68 (74), one hit 41.
+- Holding every band at the halfway loudness in the middle: no closer, taken out. A note gone by 10, 20 or 40 dB: 10 and 20 alike, 40 worse.
