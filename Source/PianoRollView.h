@@ -42,10 +42,10 @@ struct Stray { int lane = 0; double time = 0; };   // a cut or off that ends no 
 struct Change { std::optional<Note> from, to; };   // no from: a new note. no to: delete it
 
 // All notes of a pattern, lane by lane, each lane in order of time.
-inline std::vector<Note> read (const Pattern& p, int speed, int numLanes, std::vector<Stray>* strays = nullptr, int onlyLane = -1)
+inline std::vector<Note> read (const Pattern& p, int speed, int numLanes, std::vector<Stray>* strays = nullptr)
 {
     std::vector<Note> out;
-    for (int l = juce::jmax (0, onlyLane); l < (onlyLane < 0 ? numLanes : onlyLane + 1); ++l)
+    for (int l = 0; l < numLanes; ++l)
     {
         auto ev = p.events (speed, l);
         std::stable_sort (ev.begin(), ev.end(), [] (const Event& a, const Event& b)
@@ -80,19 +80,70 @@ inline std::vector<Note> read (const Pattern& p, int speed, int numLanes, std::v
     return out;
 }
 
-inline std::optional<Event> find (const Pattern& p, int speed, int lane, double time, bool hit)
+// Calls f with every note, cut and off of a lane between two times (both included), in no special order.
+template <typename F>
+inline void between (const Pattern& p, int speed, int lane, double from, double to, F&& f)
+{
+    const int reach = 2 + 15 / juce::jmax (1, speed);        // a nudge or a tick delay can put it this many rows after its own
+    const int last = juce::jmin (p.rows - 1, (int) std::ceil (juce::jmin (to, (double) p.rows)) + 1);
+    for (int r = juce::jmax (0, (int) std::floor (juce::jmax (from, 0.0)) - reach); r <= last; ++r)
+    {
+        if (const auto& c = p.at (r, lane); c.hasNote())
+            if (const double t = r + c.offset (speed); t >= from && t <= to) f (Event { t, lane, c, r, -1 });
+        if (p.extras.empty()) continue;
+        const auto [first, count] = p.extrasAt (r, lane);
+        for (int i = first; i < first + count; ++i)
+            if (const double t = r + (double) p.extras[(size_t) i].cell.nudge; t >= from && t <= to) f (Event { t, lane, p.extras[(size_t) i].cell, r, i });
+    }
+}
+
+inline std::optional<Event> find (const Pattern& p, int speed, int lane, double time, bool hit, double within = kSame)
 {
     std::optional<Event> best;
-    for (const auto& e : p.events (speed, lane))
-        if (e.cell.hasHit() == hit && std::abs (e.time - time) < kSame && (! best || std::abs (e.time - time) < std::abs (best->time - time))) best = e;
+    between (p, speed, lane, time - within, time + within, [&] (const Event& e)
+    {
+        if (e.cell.hasHit() == hit && (! best || std::abs (e.time - time) < std::abs (best->time - time))) best = e;
+    });
+    return best;
+}
+
+// The last hit before a time, and the first thing after one (at the same time a cut or off comes before a hit).
+inline std::optional<Event> hitBefore (const Pattern& p, int speed, int lane, double time)
+{
+    std::optional<Event> best;
+    for (double w = 4; ! best; w *= 4)
+    {
+        between (p, speed, lane, time - w, time, [&] (const Event& e) { if (e.cell.hasHit() && e.time < time - kSame && (! best || e.time > best->time)) best = e; });
+        if (time - w < 0) break;
+    }
+    return best;
+}
+inline std::optional<Event> nextAfter (const Pattern& p, int speed, int lane, double time, bool hitsOnly)
+{
+    std::optional<Event> best;
+    for (double w = 4; ! best; w *= 4)
+    {
+        between (p, speed, lane, time, time + w, [&] (const Event& e)
+        {
+            if (e.time <= time + kSame || (hitsOnly && ! e.cell.hasHit())) return;
+            if (! best || e.time < best->time || (e.time == best->time && ! e.cell.hasHit())) best = e;
+        });
+        if (time + w > p.rows + 1) break;
+    }
     return best;
 }
 
 inline void takeEnd (Pattern& p, int speed, int lane, double time) { if (auto e = find (p, speed, lane, time, false)) p.remove (*e); }
 
+// Everything up to the lane's next hit goes: a second off after the end would otherwise end this note, or the one before it.
+inline void takeEnds (Pattern& p, int speed, const Note& n)
+{
+    for (auto e = nextAfter (p, speed, n.lane, n.time, false); e && ! e->cell.hasHit(); e = nextAfter (p, speed, n.lane, n.time, false)) p.remove (*e);
+}
+
 inline void take (Pattern& p, int speed, const Note& n)
 {
-    if (n.hasEnd) takeEnd (p, speed, n.lane, n.end);
+    if (n.hasEnd) takeEnds (p, speed, n);
     if (auto e = find (p, speed, n.lane, n.time, true))
     {
         if (e->extra < 0)
@@ -111,8 +162,8 @@ inline double minEnd (const Note& n, int speed)
 
 inline double nextHit (const Pattern& p, int speed, int lane, double time)
 {
-    for (const auto& e : p.events (speed, lane)) if (e.cell.hasHit() && e.time > time + kSame) return e.time;
-    return 1.0e9;
+    const auto e = nextAfter (p, speed, lane, time, true);
+    return e ? e->time : 1.0e9;
 }
 
 // Gives a note its end, as near to the wanted time as it can be. Without any room the note rings out.
@@ -122,10 +173,9 @@ inline void putEnd (Pattern& p, int speed, const Note& n)
     if (end < minEnd (n, speed) - 1.0e-9) return;
     for (;;)                                          // nothing else may end the note before that
     {
-        bool found = false;
-        for (const auto& e : p.events (speed, n.lane))
-            if (! e.cell.hasHit() && e.time > n.time && e.time <= end + kSame) { p.remove (e); found = true; break; }
-        if (! found) break;
+        const auto e = nextAfter (p, speed, n.lane, n.time, false);
+        if (! e || e->cell.hasHit() || e->time > end + kSame) break;
+        p.remove (*e);
     }
     p.put (n.lane, end, n.endCell, speed);
     if (auto hit = find (p, speed, n.lane, n.time, true); hit && hit->extra < 0)      // an end inside the first row stops the rest of the roll
@@ -146,7 +196,7 @@ inline bool apply (Pattern& p, int speed, std::vector<Change>& changes)
         stays[i]   = c.to && c.to->lane == c.from->lane && c.to->time == c.from->time;
         sameEnd[i] = stays[i] && c.to->hasEnd == c.from->hasEnd && (! c.to->hasEnd || c.to->end == c.from->end);
         if (! stays[i]) { take (p, speed, *c.from); continue; }
-        if (c.from->hasEnd && ! sameEnd[i]) takeEnd (p, speed, c.from->lane, c.from->end);
+        if (c.from->hasEnd && ! sameEnd[i]) takeEnds (p, speed, *c.from);
         if (auto e = find (p, speed, c.from->lane, c.from->time, true))
         {
             auto& cell = e->extra >= 0 ? p.extras[(size_t) e->extra].cell : p.at (e->row, e->lane);
@@ -155,26 +205,36 @@ inline bool apply (Pattern& p, int speed, std::vector<Change>& changes)
     }
 
     std::vector<std::pair<int, double>> placed;
+    const auto isPlaced = [&placed] (double time, int lane)
+    {
+        return std::any_of (placed.begin(), placed.end(), [=] (const auto& q) { return q.first == lane && std::abs (q.second - time) < kSame; });
+    };
     for (size_t i = 0; i < changes.size(); ++i)
     {
         if (! changes[i].to || stays[i]) continue;
         auto& n = *changes[i].to;
         n.time = juce::jlimit (0.0, p.lastTime(), n.time);
 
-        for (const auto& o : read (p, speed, kMaxLanes, nullptr, n.lane))
+        const auto endOf = [&] (const Event& hit)
         {
-            bool mine = false;
-            for (const auto& q : placed) mine = mine || (q.first == o.lane && std::abs (q.second - o.time) < kSame);
-            if (mine) continue;
-            if (std::abs (o.time - n.time) < 1.0e-4) take (p, speed, o);                    // one note at a time: it takes the other one's place
-            else if (o.hasEnd && o.time < n.time && n.time < o.end + kGap - 1.0e-6)         // it lands inside a longer note, which now ends there
-            {
-                takeEnd (p, speed, o.lane, o.end);
-                auto shorter = o;
-                shorter.end = n.time - kGap;
-                if (shorter.end >= minEnd (o, speed)) p.put (o.lane, shorter.end, o.endCell, speed);
-            }
+            const auto e = nextAfter (p, speed, n.lane, hit.time, false);
+            return e && ! e->cell.hasHit() ? e : std::nullopt;
+        };
+        if (const auto o = find (p, speed, n.lane, n.time, true, 1.0e-4))                  // one note at a time: it takes the other one's place
+        {
+            Note other;
+            other.lane = n.lane; other.time = o->time;
+            if (const auto e = endOf (*o)) { other.hasEnd = true; other.end = e->time; }
+            take (p, speed, other);
         }
+        if (const auto o = hitBefore (p, speed, n.lane, n.time); o && ! isPlaced (o->time, n.lane))
+            if (const auto e = endOf (*o); e && n.time < e->time + kGap - 1.0e-6)           // it lands inside a longer note, which now ends there
+            {
+                p.remove (*e);
+                Note other;
+                other.lane = n.lane; other.time = o->time; other.cell = o->cell;
+                if (n.time - kGap >= minEnd (other, speed)) p.put (n.lane, n.time - kGap, e->cell, speed);
+            }
         if (auto e = find (p, speed, n.lane, n.time, false)) p.remove (*e);                 // a leftover off at the very same time
 
         const double length = n.end - n.time;
@@ -1262,9 +1322,10 @@ private:
         g.fillRect (s.getX(), s.getCentreY(), s.getWidth(), 1);
 
         // Tall ones first, so that no bar is hidden where they overlap.
+        const auto clip = g.getClipBounds().toFloat();
         std::vector<size_t> order;
         for (size_t i = 0; i < notes.size(); ++i)
-            if (const float x = xOf (notes[i].time); mine (notes[i]) && x > s.getX() - 60 && x < s.getRight() + 2) order.push_back (i);
+            if (const float x = xOf (notes[i].time); mine (notes[i]) && x > clip.getX() - 60 && x < clip.getRight() + 2) order.push_back (i);
         std::stable_sort (order.begin(), order.end(), [this] (size_t a, size_t b) { return notes[a].cell.vol() > notes[b].cell.vol(); });
         for (size_t i : order)
         {

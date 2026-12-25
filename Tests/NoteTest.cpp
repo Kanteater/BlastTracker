@@ -1,6 +1,7 @@
 // Notes at exact times, notes that share a cell, and undo. Build: see Tests/run_note_test.sh
 #include <JuceHeader.h>
 #include "../Source/PluginProcessor.h"
+#include "../Source/PluginEditor.h"
 
 static int failures = 0;
 static void check (bool ok, const juce::String& what) { std::cout << (ok ? "PASS  " : "FAIL  ") << what << std::endl; if (! ok) ++failures; }
@@ -30,7 +31,7 @@ static std::vector<int> play (PIGTrackerAudioProcessor& p, int total, juce::Rand
 static juce::String list (const std::vector<int>& v) { juce::String s; for (int x : v) s << x << " "; return s; }
 static pt::Cell hit (int vol = 64) { pt::Cell c; c.note = 60; c.instrument = 1; c.volume = (int8_t) vol; return c; }
 
-int main()
+int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI init;
     const auto dir = juce::File (juce::SystemStats::getEnvironmentVariable ("TMPDIR", "/tmp"));
@@ -135,6 +136,12 @@ int main()
         check (ok && ! p.canUndo(), "undo goes back through all " + juce::String (steps) + " steps, one at a time, and one drag is one step");
         for (size_t i = 1; i < states.size(); ++i) ok = ok && p.redo() && same (p.song(), states[i]);
         check (ok && ! p.canRedo(), "redo brings them all back");
+        {
+            p.editCell (3, 2, [] (pt::Cell& c) { c = hit (30); }); const auto before = p.song(); int n = 0;
+            p.beginGesture(); for (int v : { 31, 40, 30 }) p.editCell (3, 2, [v] (pt::Cell& c) { c.volume = (int8_t) v; }); p.endGesture();
+            p.undo(); for (auto& e : p.pattern().events (6, 2)) if (e.row == 3 && e.cell.volume == 30 && e.cell.note == 60) ++n;
+            check (! same (p.song(), before) || n == 0, "a drag that ends where it began is no step"); p.redo();
+        }
         check (valid, "extra notes stay in order and never hide behind an empty cell");
         p.undo(); p.changePattern ([] (pt::Pattern& q) { q.put (0, 1.23, hit (11), 6); }); check (! p.canRedo(), "a new edit after undo ends the redo");
         p.getStateInformation (mb); auto q = std::make_unique<PIGTrackerAudioProcessor>(); q->setStateInformation (mb.getData(), (int) mb.getSize());
@@ -176,6 +183,50 @@ int main()
             check (loud > 0.05 && far < 1.0e-5, "nudging a drum hit changes its time, not its sound (difference " + juce::String (far, 7) + ")");
         }
     }
+    // Tracker files, if any are given: every sample loads on a lane, plays, and comes back with the project.
+    for (int a = 1; a < argc; ++a)
+    {
+        const juce::File f (juce::File::getCurrentWorkingDirectory().getChildFile (argv[a])); juce::String error;
+        const auto list = PIGTrackerAudioProcessor::trackerSamples (f, error); int loaded = 0, heard = 0, back = 0, usable = 0;
+        for (const auto& t : list)
+        {
+            if (t.problem.isNotEmpty()) continue;
+            ++usable;
+            if (! p.loadLaneTrackerSample (1, f, t.number)) continue;
+            ++loaded;
+            const auto& d = *p.lane (1).sample;
+            if (d.name == t.name && std::abs (d.sampleRate - t.rate) < 1.0e-6 && d.buffer.getMagnitude (0, d.buffer.getNumSamples()) > 0) ++heard;
+            if (usable > 8) continue;                                        // a few of them through a whole project
+            juce::MemoryBlock mb; p.getStateInformation (mb); auto q = std::make_unique<PIGTrackerAudioProcessor>(); q->setStateInformation (mb.getData(), (int) mb.getSize());
+            const auto& e = *q->lane (1).sample; bool same = e.number == t.number && e.file == f && e.buffer.getNumSamples() == d.buffer.getNumSamples();
+            for (int i = 0; same && i < e.buffer.getNumSamples(); ++i) same = e.buffer.getSample (0, i) == d.buffer.getSample (0, i);
+            if (same) ++back;
+        }
+        check (usable > 0 && loaded == usable && heard == usable && back == juce::jmin (8, usable), f.getFileName() + ": " + juce::String (loaded) + " of " + juce::String (usable) + " samples load, " + juce::String (back) + " checked through a saved project");
+        for (size_t i = 0; i < juce::jmin ((size_t) 4, list.size()); ++i) std::cout << "      " << list[i].number << " " << list[i].name << ": " << list[i].rate << " Hz, " << juce::String (list[i].seconds, 2) << " s, " << list[i].hits << " hits" << std::endl;
+    }
+    { juce::String error; const auto bad = PIGTrackerAudioProcessor::trackerSamples (wav, error); check (bad.empty() && error.isNotEmpty(), "a file that isn't a tracker file is refused: " + error); }
+
+    // Pictures of the three views with notes off the grid
+    {
+        auto v = std::make_unique<PIGTrackerAudioProcessor>(); v->setPlayConfigDetails (0, 2, 48000, 512); v->prepareToPlay (48000, 512);
+        v->changePattern ([] (pt::Pattern& q)
+        {
+            auto h = [] (int lane, int vol, int note = 60) { auto c = hit (vol); c.instrument = (uint8_t) (lane + 1); c.note = (int16_t) note; return c; };
+            for (double t : { 4.0, 12.0, 20.0 }) { q.remove ({ t, 1, q.at ((int) t, 1), (int) t, -1 }); q.put (1, t - 0.06, h (1, 60), 6); }
+            q.put (1, 3.7, h (1, 25), 6); q.put (0, 8.4, h (0, 40), 6); q.put (0, 10.33, h (0, 50), 6); q.put (6, 14.0, h (6, 50, 63), 6); q.put (6, 15.12, h (6, 50, 58), 6);
+            auto off = pt::Cell(); off.note = pt::kNoteOff; q.put (4, 16, h (4, 60), 6); q.put (4, 19, off, 6);
+            q.at (22, 1) = h (1, 50); q.at (22, 1).setRetrig (2);
+        });
+        for (int mode = 0; mode < 3; ++mode)
+        {
+            v->viewMode = mode; v->barsVisible = v->rollBars = 2;
+            std::unique_ptr<juce::AudioProcessorEditor> ed (v->createEditor());
+            const auto f = dir.getChildFile (juce::StringArray { "note_step.png", "note_tracker.png", "note_roll.png" }[mode]); f.deleteFile();
+            juce::FileOutputStream os (f); juce::PNGImageFormat().writeImageToStream (ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f), os);
+        }
+    }
+
     std::cout << (failures == 0 ? "ALL PASSED" : juce::String (failures) + " FAILED") << std::endl;
     return failures;
 }

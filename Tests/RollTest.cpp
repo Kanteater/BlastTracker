@@ -3,6 +3,12 @@
 // Build: see Tests/run_roll_test.sh
 #include <JuceHeader.h>
 #include "../Source/PluginProcessor.h"
+
+// The library has its own copy of the view, inside the editor window, and it may be an older
+// one. With names of its own, the view tested here is always the one in the source file.
+#include "../Source/Colours.h"
+#define PianoRollView PianoRollUnderTest
+#define roll rollUnderTest
 #include "../Source/PianoRollView.h"
 
 static int failures = 0;
@@ -232,6 +238,11 @@ static void endTests()
     r.is ("0:10.000-14.000", "Delete takes the note's own end, and only that one");
     p.undo(); r.v.refresh();
 
+    p.changePattern ([] (pt::Pattern& pat) { pat.at (9, 0).note = pt::kNoteOff; }); r.v.refresh();
+    h.doubleClick (r.at (4.5, 0));
+    r.is ("0:4.000 0:10.000-14.000", "Double-click also clears a second off after the first");
+    p.undo(); p.undo(); r.v.refresh();
+
     // Another note into a long one
     h.drag (r.at (10.4, 0), r.at (6.4, 0));
     r.is ("0:4.000-5.990 0:6.000-10.000", "A note moved into a longer one ends that one");
@@ -425,6 +436,82 @@ static void otherTests()
 }
 
 //==============================================================================
+// Thousands of random patterns with ends, rolls, tick delays and shared cells, and random moves in them.
+static void randomTests()
+{
+    juce::Random rnd (4);
+    const int speed = 6, lanes = 3;
+    int bad = 0, refused = 0;
+    juce::String first;
+    for (int round = 0; round < 20000; ++round)
+    {
+        pt::Pattern p;
+        p.rows = 12;
+        const auto time = [&] { return rnd.nextBool() ? (double) rnd.nextInt (p.rows) : rnd.nextDouble() * p.rows; };
+        for (int i = rnd.nextInt (14); --i >= 0;)
+        {
+            pt::Cell c;
+            const int kind = rnd.nextInt (10);
+            c.note = (int16_t) (kind < 7 ? 60 + i : kind < 9 ? pt::kNoteOff : pt::kNoteCut);
+            if (kind == 0) c.setRetrig (1 + rnd.nextInt (4));
+            const int lane = rnd.nextInt (lanes);
+            const double t = p.put (lane, time(), c, speed);
+            if (kind == 0)
+                for (int r = (int) std::ceil (t - 0.5) + 1, n = rnd.nextInt (3); n > 0 && r < p.rows && p.at (r, lane).isEmpty(); ++r, --n) p.at (r, lane).setRetrig (3);
+        }
+        std::vector<pt::roll::Stray> loose, looseAfter;
+        const auto before = pt::roll::read (p, speed, lanes, &loose);
+        if (before.empty()) continue;
+
+        const double dt = rnd.nextBool() ? (double) (rnd.nextInt (9) - 4) : rnd.nextDouble() * 6 - 3;
+        const int dl = rnd.nextInt (3) - 1;
+        const bool remove = rnd.nextInt (5) == 0;
+        std::vector<pt::roll::Change> changes;
+        std::vector<pt::roll::Note> others;
+        for (const auto& n : before)
+        {
+            const bool fits = n.lane + dl >= 0 && n.lane + dl < lanes && n.time + dt >= 0 && n.time + dt <= p.lastTime();
+            if (! fits || rnd.nextBool()) { others.push_back (n); continue; }
+            pt::roll::Change c { n, n };
+            c.to->lane += dl; c.to->time += dt; c.to->end += dt;
+            if (remove) c.to.reset();
+            changes.push_back (c);
+        }
+        auto q = p;
+        if (! pt::roll::apply (q, speed, changes)) { ++refused; continue; }
+        const auto after = pt::roll::read (q, speed, lanes, &looseAfter);
+
+        juce::String wrong;
+        size_t expected = 0;
+        const auto has = [&after] (int lane, double t, int note) { return std::any_of (after.begin(), after.end(), [=] (const auto& n) { return n.lane == lane && std::abs (n.time - t) < 1.0e-4 && n.cell.note == note; }); };
+        for (const auto& c : changes) if (c.to) { ++expected; if (! has (c.to->lane, c.to->time, c.to->cell.note)) wrong = "a moved note is missing"; }
+        for (const auto& o : others)
+        {
+            const bool replaced = std::any_of (changes.begin(), changes.end(), [&o] (const auto& c) { return c.to && c.to->lane == o.lane && std::abs (c.to->time - o.time) < 1.01e-4; });
+            if (replaced) continue;
+            ++expected;
+            if (! has (o.lane, o.time, o.cell.note)) wrong = "a note that wasn't touched is missing";
+        }
+        if (after.size() != expected) wrong = "wrong number of notes";
+        if (looseAfter.size() > loose.size()) wrong = "a stray off was left behind";
+        if (remove)
+            for (const auto& o : others) for (const auto& n : after)
+                if (n.lane == o.lane && n.cell.note == o.cell.note && std::abs (n.time - o.time) < 1.0e-6 && (n.hasEnd != o.hasEnd || (o.hasEnd && std::abs (n.end - o.end) > 1.0e-4))) wrong = "deleting changed another note's end";
+        for (const auto& c : changes)              // keeps its length unless the next hit is in the way
+            if (c.to && c.from->hasEnd)
+                for (const auto& n : after)
+                    if (n.lane == c.to->lane && std::abs (n.time - c.to->time) < 1.0e-4)
+                    {
+                        const double want = n.time + c.from->end - c.from->time;
+                        const auto next = pt::roll::nextHit (q, speed, n.lane, n.time);
+                        if (want < next - 0.02 && want < q.lastTime() && c.from->end - c.from->time > 0.8 && (! n.hasEnd || std::abs (n.end - want) > 1.0e-3)) wrong = "a moved note lost its length";
+                    }
+        if (wrong.isNotEmpty() && ++bad == 1) first = wrong + " (round " + juce::String (round) + ")";
+    }
+    check (bad == 0, "20000 random moves and deletions: nothing lost, nothing left behind (" + juce::String (refused) + " refused to save a roll)" + (bad ? "   " + juce::String (bad) + " bad, first: " + first : juce::String()));
+}
+
+//==============================================================================
 static void soundTests()
 {
     Rig r; auto& p = r.p; auto& h = r.h;
@@ -544,6 +631,7 @@ int main()
     mouseTests();
     endTests();
     otherTests();
+    randomTests();
     soundTests();
     pictures();
     std::cout << (failures == 0 ? "\nAll passed\n" : "\n" + juce::String (failures) + " FAILED\n") << std::endl;

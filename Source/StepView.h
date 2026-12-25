@@ -202,21 +202,24 @@ private:
         g.drawRect (inner, 1.0f);
 
         // Collect what sounds in this row, in order of time.
-        struct Hit { float at; int vol; };
+        struct Hit { float at; int vol; bool other; };       // other: shares the cell with the main note
         std::array<Hit, 64> hits; int n = 0;
-        pt::eventsOfRow (pat, row, lane, speed, -1.0e9, 1.0e9, [&] (double time, const pt::TickEvent& ev, int, int)
+        pt::eventsOfRow (pat, row, lane, speed, -1.0e9, 1.0e9, [&] (double time, const pt::TickEvent& ev, int, int extra)
         {
-            if (ev.kind == pt::TickEvent::Note && n < (int) hits.size()) hits[(size_t) n++] = { (float) (time - row), ev.vol };
+            if (ev.kind == pt::TickEvent::Note && n < (int) hits.size()) hits[(size_t) n++] = { (float) (time - row), ev.vol, extra > 0 };
         });
         std::sort (hits.begin(), hits.begin() + n, [] (const Hit& a, const Hit& b) { return a.at < b.at; });
-        const bool striped = n > 1 || ! cl.hasHit();
-        for (int i = 0; i < n; ++i)
+        for (int i = 0, roll = 0; i < n; ++i)
         {
             const float x0 = inner.getX() + hits[(size_t) i].at * inner.getWidth();
             const float x1 = juce::jmax (x0 + 1.0f, inner.getX() + (i + 1 < n ? hits[(size_t) i + 1].at : juce::jmax (1.0f, hits[(size_t) i].at + 0.1f)) * inner.getWidth());
             const float h = heightFor (hits[(size_t) i].vol);
-            g.setColour (striped && i % 2 == 1 ? col.darker (0.8f) : col);
-            if (! cl.hasHit()) g.setColour (i % 2 == 0 ? col.withAlpha (0.75f) : col.darker (0.8f));
+            if (hits[(size_t) i].other) g.setColour (col.darker (0.45f));
+            else                                                     // a roll is striped
+            {
+                g.setColour (roll % 2 == 1 ? col.darker (0.8f) : cl.hasHit() ? col : col.withAlpha (0.75f));
+                ++roll;
+            }
             g.fillRect (juce::Rectangle<float> (x0, inner.getBottom() - h, x1 - x0, h));
         }
 

@@ -52,7 +52,15 @@ public:
     }
 
     void beginGesture() { gesture = true;  open = false; }
-    void endGesture()   { gesture = false; open = false; }
+    void endGesture()
+    {
+        if (open && ! past.empty() && same (now, past.back()))          // dragged away and back: nothing to undo
+        {
+            now = std::move (past.back());
+            past.pop_back();
+        }
+        gesture = false; open = false;
+    }
 
     bool canUndo() const { return ! past.empty(); }
     bool canRedo() const { return ! future.empty(); }
@@ -80,6 +88,14 @@ public:
     }
 
 private:
+    static bool same (const State& a, const State& b)
+    {
+        if (a.order != b.order || a.speed != b.speed || a.patterns.size() != b.patterns.size()) return false;
+        for (size_t i = 0; i < a.patterns.size(); ++i)
+            if (a.patterns[i] != b.patterns[i] && ! (*a.patterns[i] == *b.patterns[i])) return false;
+        return true;
+    }
+
     State now;
     std::vector<State> past, future;
     bool gesture = false, open = false;           // open: this gesture already has its step

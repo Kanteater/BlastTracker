@@ -350,11 +350,14 @@ private:
         }
         if (notes > 1)
         {
-            const juce::Rectangle<float> r (x + 3 * cw, y + 1.5f, cw, (float) rowH - 3.0f);
-            g.setColour (juce::Colours::white);
+            // Small and high up, so it doesn't read as part of the instrument number.
+            const juce::Rectangle<float> r (x + 2.95f * cw, y + 1.0f, cw * 0.85f, (float) rowH * 0.62f);
+            g.setColour (C::accent);
             g.fillRect (r);
             g.setColour (juce::Colours::black);
+            g.setFont (font.withHeight (font.getHeight() * 0.72f).boldened());
             g.drawText (notes > 9 ? juce::String ("+") : juce::String (notes), r, juce::Justification::centred, false);
+            g.setFont (font);
         }
 
         if (hasCursor)
