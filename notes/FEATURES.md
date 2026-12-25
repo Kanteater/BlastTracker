@@ -110,6 +110,8 @@ sample both happen in the plugin.
 | Feature | What it does | Status |
 |---|---|---|
 | **Piano roll** | A third view of the same pattern, with notes off the grid. The plan is below | Agreed |
+| **Undo and redo** | There's none today, in any view. Needed before the piano roll: fine-tuning is lots of small tries | Idea |
+| **Copy and paste** | None today either. Copied notes would keep their exact timing | Idea |
 | **More than 8 lanes** | Patterns already have room for 16, but there's no button to add lanes | Idea |
 | **Take number** | A new performance of the same part, like recording another take | Idea |
 | **Fresh every time** | A switch for jamming: new variation on every play | Idea |
@@ -134,13 +136,18 @@ Useful here, and groundwork for BlastTracker II. Nothing is built yet.
     No tail to show how long the drum really rings.
   - Set length: a bar with a square end and a dark line at its right edge.
 - **Notes can sit off the grid.** The tracker and step views show how far off, in percent of a step.
+- **Two notes in one tracker cell: the cell gets a mark** ("2 notes"). To try out first. Both always play.
+- **How it will be used:** quick mockups in the tracker, then fine-tuning in the piano roll.
 
 **Suggested, not decided**
 
 - Count the percentage from the nearest line, early or late: a snare just ahead of the beat reads `-6` on its own row, not
   `94` on the row before. The tracker gets a small extra column for it, and a step's block sits slightly left or right.
 - Keep the exact time underneath and round only what's shown, so nothing drifts between views.
-- Two notes in one tracker cell: mark the cell ("2 notes here"), and a finer grid shows both.
+- A marked cell shows its first note. Double-clicking the mark opens the piano roll at that spot. A finer grid shows both.
+- Going back to the tracker must not undo the fine-tuning: it only changes the note it shows, and typing over a note keeps
+  its timing and volume (it already keeps volume and delay today). Clearing a marked cell removes the first note only, and
+  the second one then shows.
 - One note at a time per lane. In BlastTracker II, a chord spreads over free channels.
 - Drag a ring-out note's right edge to give it an end, double-click to let it ring again. It can't go past the lane's next
   hit. In the tracker, the end is a note off (`===`).
