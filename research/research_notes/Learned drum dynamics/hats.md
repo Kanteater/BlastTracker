@@ -1,0 +1,122 @@
+# Hi-hats: what the recordings show, and proposed settings (24 December 2026)
+
+Measured only. Nothing in the engine was changed, and nobody has listened to any of this yet.
+
+**In short:** hats hardly change their tone with strength; a softer hit is mostly just quieter, with a little less at the very top. What matters is how far open they are. A closed hat is close to hiss. An open one is hundreds of steady high notes that come back on every hit, which the engine's fresh noise can't make.
+
+## What it rests on
+| Kit | Openings | Strengths x takes | Range | Note |
+|---|---|---|---|---|
+| Dynamic Percussion | closed, semi, open | 3 x 10 closed, 3 x 5 the others | 25-29 dB | echo-free room, played by hand |
+| Big Rusty (Sabian HHX Evolution) | tight to open, pedal | 4-8 x 4 | 12-17 dB | in a room; closed and loose are uneven between layers |
+| Unruly Drums (another Sabian) | tight to open, pedal | 6-7 x 4 | 19-29 dB | in a room |
+| Naked Drums | tight to open | 3 x 10 | 0-1 dB, so **levelled** | only for equal hits and hiss or notes |
+| SM Drums (**private tests only**) | tight, loose, open, pedal | up to 49 x 6 | 19-24 dB | a cross-check, not in the settings |
+
+Naked Drums' pedal files are silent on the direct mic. Frankensnare has no hats. The first three kits' levels rise with the strength and look natural, but the files can't prove it (their background is about the noise of 16-bit files).
+
+## Soft to hard (`hats_measure.py`, `hats_summary.py`; extra dB beyond loudness, per 10 dB softer; echo-free / Rusty / Unruly)
+| | 0-10 ms | 60-110 ms |
+|---|---|---|
+| Closed and tight, 0.7-8 kHz | -0.3 to +3.3 | -3.0 to +1.4 |
+| Closed and tight, 8-16 kHz | -2.3 / -2.5, -4.2 / -1.6, -2.5 | -5.8 / -3.2, -3.2 / -2.1, -1.7 |
+| Open, 0.7-4.5 kHz | +0.2 to +2.5 | -0.5 to +3.0 |
+| Open, 8-16 kHz | -0.3 / -3.8 / -8.9 | -0.3 / -4.0 / -8.9 |
+
+- Compare a tom's or snare's click: -5 dB and more. Only the top band (8-16 kHz) loses, about 2-4 dB on most hats, and on open hats the kits disagree completely.
+- Under 700 Hz soft closed hits are relatively louder (+2 to +4). There is little sound there, and stand or room noise may play in.
+
+## Attack and sustain
+Time until the sound is 20 dB down, hard hits, ms:
+
+| 4.5-8 kHz | Tight | Closed | Loose | Quarter | Half | Open |
+|---|---|---|---|---|---|---|
+| Rusty | 81 | 146 | 309 | 527 | 713 | 591 |
+| Unruly | 141 | 286 | 1249 | 1342 | 876 | 665 |
+| Echo-free | | 72 | | | 380 (semi) | 1388 |
+
+- **Opening the hat makes it 4-9 times longer by "loose".** Past half, Rusty's and Unruly's highs get a little shorter again.
+- **Every band fades in two or three stages.** Rusty open, 4.5-8 kHz: 75 dB/s in the first 60 ms, then 27, then 16. Rusty tight, 8-16 kHz: 268, 141, 99.
+- On open hats the highs fade faster than the middle: 25-27 against 8-10 dB/s (Rusty and Unruly, 8-16 kHz against 0.7-4.5 kHz, after 300 ms). The echo-free one fades evenly, 13-14.
+- **Strength changes the fade little, and not the same way everywhere.** 8-16 kHz, 60-300 ms, hard to soft: echo-free closed 210 to 165 dB/s, Rusty closed 135 to 112, tight 141 to 134, but Unruly closed 93 to 138. No rule proposed.
+
+## Hiss or notes?
+Steady lines in 1.2 s of ringing, counted only if an equally hard hit has them too (`hats_lines.py`), and their share of the energy:
+
+| | 0.7-1.7 kHz | 1.7-4.5 | 4.5-8 | 8-16 | All bands from 200 Hz |
+|---|---|---|---|---|---|
+| Rusty open | 73, 95 % | 188, 99 % | 172, 97 % | 272, 97 % | 734 lines |
+| Unruly open | 50, 86 % | 132, 81 % | 144, 86 % | 220, 81 % | 576 |
+| Echo-free open | 36, 78 % | 100, 74 % | 132, 68 % | 160, 40 % | 436 |
+| Naked open | 32, 59 % | 109, 67 % | 122, 61 % | 153, 43 % | 427 |
+| Plain hiss, same color and fade | 0-2 | 0-2 | 0-1 | 0-2 | |
+
+SM's open hat (private) agrees: 640 lines, 84-91 %. The counts are a lower limit, since neighbours closer than about 2 Hz count as one.
+
+- **Snare wires are the opposite:** above 1.7 kHz plain hiss, new on every hit (alike by 0.00-0.02). Fine lines of equal open hits are alike by 0.5-0.8 on Rusty and Unruly, 0.3-0.5 on the echo-free kit.
+- **Closed and tight hats lie close to hiss** above 700 Hz (0-1.5 dB from it on most, up to 2.9 on Unruly closed), alike by 0.03-0.45. They are over too soon for lines to stand out.
+- Wires also come in 9-14 ms late (see `snares.md`); a hat starts at once.
+
+## Equal hits (dB of spread, the trend with strength taken out)
+- Closed and tight: 0.4-1.8 in the first 110 ms, up to 3.3 after 200 ms. Half open and open mostly 0.6-2.8. Unruly open 2.3-4.8 above 4.5 kHz.
+- Bands are mostly independent (neighbours alike by -0.11 to 0.44, mostly about 0.1), as on snares and toms. The fade varies by 2-19 % closed, mostly 10-70 % from loose to open. The foot probably moved a little too; that can't be told apart.
+- Snare wires vary less while they sound: 0.3-0.6.
+
+## Does a present behaviour fit?
+Average miss in dB, soft hits foretold from a hard one, more than 6 dB softer, first three kits, all openings and pedal:
+
+| Volume only | Muffled kick | Open kick | Snare | Even snare |
+|---|---|---|---|---|
+| 3.7 | 8.6 | 11.7 | 4.4 | **3.6** |
+
+New settings, the kit being foretold left out: closed 3.2 (volume only 4.2 on the same hats), half open 2.6 (3.0), open 3.6 (3.5, so **no gain**). Never use a kick behaviour for a hat.
+
+## Proposed settings
+Extra dB per 10 dB softer, straight. `measure.py` stores dB per dB with the sign turned: divide by -10. Under 200 Hz: 0.
+
+**closed hat**
+| Hz | 0-10 ms | 10-30 | 30-60 | 60-110 | 110-200 | 200-350 |
+|---|---|---|---|---|---|---|
+| 200-300 | 3.0 | 3.5 | 4.5 | 3.0 | 3.8 | 4.8 |
+| 300-450 | 1.1 | 3.0 | 4.0 | 2.6 | 1.9 | 2.2 |
+| 450-700 | 1.8 | 2.5 | 2.8 | 2.6 | 2.0 | 3.4 |
+| 700-1100 | 1.8 | 2.0 | 1.5 | 0.5 | 1.3 | 2.4 |
+| 1100-1700 | 1.6 | 1.5 | 0.9 | 0.5 | 2.3 | 3.6 |
+| 1700-2800 | 1.1 | 0 | -0.1 | 0 | 1.1 | 2.5 |
+| 2800-4500 | 1.7 | 0.1 | 0 | -0.2 | 0.7 | 1.9 |
+| 4500-8000 | 0.6 | 0 | -0.2 | 0 | 0.7 | 1.5 |
+| 8000-16000 | -2.5 | -2.0 | -2.8 | -3.3 | -1.6 | 0 |
+
+**half open hat**
+| Hz | 0-10 ms | 10-30 | 30-60 | 60-110 | 110-200 | 200-350 |
+|---|---|---|---|---|---|---|
+| 200-300 | 0 | 0.3 | 0 | 2.0 | 2.3 | 1.3 |
+| 300-450 | 0.1 | 0 | 0 | 1.6 | 1.5 | 0.3 |
+| 450-700 | 1.9 | 2.2 | 1.9 | 2.4 | 1.8 | 1.4 |
+| 700-1100 | 2.2 | 1.3 | 0.6 | 1.4 | 1.4 | 0.5 |
+| 1100-1700 | 1.8 | 1.5 | 1.3 | 1.6 | 1.7 | 0.8 |
+| 1700-2800 | 1.2 | 1.0 | 1.4 | 1.6 | 1.2 | 0.3 |
+| 2800-4500 | 1.9 | 0.5 | 0.2 | 0.4 | 0.5 | 0 |
+| 4500-8000 | 0.3 | 0 | -0.1 | 0 | 0 | -0.1 |
+| 8000-16000 | -2.5 | -2.3 | -2.0 | -1.6 | -1.2 | -0.9 |
+
+**open hat:** volume only (or "even snare"). If the top should soften, -3 in 8-16 kHz at all moments is the average of three kits that say 0, -4 and -9.
+
+Equal hits, all hats: bands independent, about 1 dB, the fade 5-10 %.
+
+**Pedal:** no setting. Two kits disagree in the first 10 ms (0.7-1.1 kHz: -9 against +4). Both say that the ring after the chick is relatively louder on soft ones (mostly +3 to +9 per 10 dB from 60 ms on).
+
+## What the engine would need
+1. **For open and half open hats: hundreds of steady high partials, the same on every hit.** About 430-730 lines, where a snare recipe has 50-115 tones and the fitter turns crowded high tones into hiss on purpose. Two ways:
+   - Keep the recording and lay the dynamics over it (`overlay_any_sound.md`). As the tone hardly changes with strength, this looks like the cheapest good answer. It would have to run with far less new noise per hit than its present 40 %.
+   - Or a dense bank of partials, taken from the recording. More work in the fitter and in playing; the cost was not measured.
+2. **Closed hats can probably be made today**: noise bands with free volume curves, plus the setting above. Untested.
+3. **More than one fade per band is already there**: the noise bands have free curves with 25 points up to 6.2 s. Learning stops at 5 s; Rusty's open hat (8 dB/s) needs about 7 s to fall 60 dB.
+4. **The table of moments ends at 350 ms.** Fine for closed hats. For open ones it hardly matters while the setting is volume only.
+5. **An opening control** would matter more than any strength setting: the length (4.5-8 kHz) grows 5-7 times from tight to open on Rusty and Unruly, and 19 times from closed to open on the echo-free hat. A pedal or closed hit cutting off an open one belongs to it. Not measured here.
+
+## Uncertain
+- Three different hats on three kits, one mic position each. The echo-free open and semi hats have only 15 hits each.
+- The openings are names in the files, not measured gaps; "half" on one kit isn't "half" on another.
+- Rusty and Unruly include room sound, so their long fades may be partly the room.
+- Not answered: why the top band of open hats differs so much between kits, and whether a closed hat made from fresh noise sounds right. That needs listening.

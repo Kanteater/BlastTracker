@@ -1,14 +1,33 @@
-"""How close does a snare made from one sample, with nobody's help, come to the real drum? Against the benchmark (several hits, some numbers set by hand).   python drop_check.py <name>   (bp-venv, after drop_render.py)
-floor = how far the average of a few real hits is from the average of the others: closer than that means nothing"""
-import sys; from snare_kits_page import *; BM = OUT + 'benchmark-snares-2026-12-24/'
-F = np.fft.rfftfreq(1 << 15, 1 / SR); FQ = 25. * 2 ** (np.arange(7, 28) / 3); nm = lambda x: np.asarray(x, float) / 10 ** (level(np.asarray(x, float)) / 20)
-def one(x, a, b): s = np.abs(np.fft.rfft(np.pad(nm(x), (0, 40000))[LEAD + int(a * SR):LEAD + int(b * SR)], 1 << 15)) ** 2; return np.array([s[(F > q / 2 ** (1 / 6)) & (F < q * 2 ** (1 / 6))].mean() for q in FQ])
+"""How fast does the pitch drop shrink on softer hits?  python drop_check.py   (bp-venv, reads the recordings only)
+stretch = (pitch / rest)^2 - 1 = c * 10^(p * dB). p by the strength of the hit, one line per moment, and by how loud the note rings at that moment. The engine uses one p for every drum: .04"""
+import os; os.environ.update({k: '1' for k in ('OPENBLAS_NUM_THREADS', 'OMP_NUM_THREADS', 'VECLIB_MAXIMUM_THREADS')})
+import glob, numpy as np
+from toms_sets import *; from toms_measure import ring, vl
+from scipy.signal import fftconvolve
+KICKS = {**{f'echo-free {os.path.basename(d)}': dp('BD/' + os.path.basename(d)) for d in sorted(glob.glob(f'{K}/DynamicPercussion/DynamicPercussionDataset/BD/*')) if os.path.isdir(d)},
+         'rusty muffled': vl('BigRustyDrums/Samples/kick_24/kick/kick/k_vl*.flac'), 'rusty open': vl('BigRustyDrums/Samples/kick_24_nodamp/kick/kick/*vl*.flac')}
+if not any(k.startswith('echo') for k in KICKS): KICKS['echo-free'] = dp('BD')
+WIN = ((.03, .05), (.05, .07), (.07, .1), (.1, .14), (.14, .2), (.2, .3), (.3, .42))
+def study(n, H):
+    X = [cut(p, 1.2)[0] for p, *_ in H]; L = np.array([level(x) for x in X]); g = L - np.sort(L)[-3:].mean(); N = 1 << 17; loud = [x for x, q in zip(X, g) if q > -14]
+    P = np.mean([np.abs(np.fft.rfft(x[LEAD + int(.25 * SR):LEAD + int(1. * SR)] * np.hanning(int(1. * SR) - int(.25 * SR)), N)) ** 2 for x in loud], 0); F = np.arange(len(P)) * SR / N; k = (F > 25) & (F < 90); f0 = F[k][np.argmax(P[k])]
+    h = np.hanning(1 << 10); s = lambda a: fftconvolve(a, h, 'same'); R = np.full((len(X), len(WIN)), np.nan); E = R.copy()
+    for i, x in enumerate(X):
+        z = ring(x, 1.12 * f0, .3 * f0); p = np.abs(z) ** 2; v = np.gradient(np.unwrap(np.angle(z))) * SR / 2 / np.pi; f = s(v * p) / (s(p) + 1e-30)
+        for j, (a, b) in enumerate(WIN): q = slice(LEAD + int(a * SR), LEAD + int(b * SR)); R[i, j] = (f[q] * p[q]).sum() / p[q].sum(); E[i, j] = 10 * np.log10(p[q].mean())
+    soft = np.argsort(g)[:max(4, len(g) // 5)]; rest = np.median(R[soft, -2:]); S = (R / rest) ** 2 - 1; print(f'\n{n}: {len(X)} hits over {np.ptp(g):.0f} dB, rest {rest:.1f} Hz')
+    print('  ms after the hit     ' + ' '.join(f'{int(a * 1e3)}-{int(b * 1e3)}'.rjust(8) for a, b in WIN))
+    for lab, a, b in (('loudest', -2.5, 9), ('-3..-8', -8, -3), ('-8..-14', -14, -8), ('-14..-22', -22, -14), ('softer', -60, -22)):
+        q = (g > a) & (g <= b)
+        if q.sum() > 1: print(f'  cents, {lab:9s} x{q.sum():<3d} ' + ' '.join(f'{v:8.0f}' for v in 600 * np.log2(1 + np.median(S[q], 0))))
+    from scipy.optimize import least_squares
+    ps = []; G = 0.; miss = {}          # fitted on the stretch itself, so that hits with hardly any drop count too
+    for j in range(len(WIN)):
+        y = S[:, j]; top = np.median(y[g > -4]); ps.append(least_squares(lambda q: q[0] * 10 ** (q[1] * g) - y, [top, .05], loss='soft_l1', f_scale=.03, x_scale=[.1, .01]).x[1] if top > .05 else np.nan)
+    print('  p by strength        ' + ' '.join(f'{v:8.3f}' for v in ps)); J = [j for j in range(len(WIN)) if np.median(S[g > -4, j]) > .05]
+    for p in (.03, .04, .05, .06, .076, .1): miss[p] = np.sqrt(np.mean([np.median((600 * np.log2(np.maximum(1 + S[:, j], .5)) - 600 * np.log2(1 + (w := 10 ** (p * g)) * (S[:, j] @ w) / (w @ w))) ** 2) for j in J]))
+    print('  typical miss, cents: ' + ', '.join(f'p {p}: {v:.0f}' for p, v in miss.items()))
 if __name__ == '__main__':
-    n = sys.argv[1]; D = np.load(OUT + f'drop/{n}_play.npz'); S = np.load(BM + f'snare_{n}.npz'); at = DR[n][0]; print(f'{n}: average miss, dB, in the first 30 ms / 30-120 / 120-350'); tot = {}
-    for p in (100, 80, 40):
-        q = at if p == 80 else p; G = [R[n][k] for k in RL[n](p)]; V = {'hands-off': [D[f'{p}|{i}'] for i in range(8)], **({'hands-off + my numbers': [D[f'hand|{p}|{i}'] for i in range(8)]} if p != 80 else {}), 'benchmark': [S[k] for k in S.files if k.startswith(f'{q}|1|1|')][:8]}
-        W3 = ((0, .03), (.03, .12), (.12, .35)); g = [np.array([one(x, *w) for x in G]) for w in W3]; L = lambda s: 10 * np.log10(s.mean(0) + 1e-12)
-        fl = [np.mean([np.abs(L(t[i::2]) - L(t[1 - i::2])).mean() for i in (0,)]) / np.sqrt(2) if len(t) > 1 else np.nan for t in g]; print(f'  {p:3d}% ({len(G)} real hits)  ' + ' | '.join(f'{k} ' + ' '.join(f'{np.abs(L(np.array([one(x, *w) for x in X])) - L(t)).mean():.1f}' for w, t in zip(W3, g)) for k, X in V.items()) + ' | floor ' + ' '.join(f'{v:.1f}' for v in fl))
-        for k in ('hands-off', 'benchmark'): d = [L(np.array([one(x, *w) for x in V[k]])) - L(t) for w, t in zip(W3, g)]; j = np.unravel_index(np.argsort(-np.abs(np.array(d)).ravel())[:3], (3, len(FQ))); print(f'        {k:10s} furthest off: ' + ', '.join(f'{d[a][b]:+.0f} dB at {FQ[b]:.0f} Hz {("early", "middle", "late")[a]}' for a, b in zip(*j)))
-        if p != 80: continue
-        t8 = 10 * np.log10(np.array([one(x, 0, .12) for x in V['hands-off']]) + 1e-12); r8 = 10 * np.log10(np.array([one(x, 0, .12) for x in G]) + 1e-12); print(f'        hit to hit (spread, all bands): recipe {t8.std(0).mean():.1f} dB, real {r8.std(0, ddof=1).mean():.1f}')
+    for n, H in KICKS.items():
+        if H: study(n, H)
+        else: print(n, 'nothing found')
