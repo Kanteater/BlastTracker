@@ -775,19 +775,30 @@ bool PIGTrackerAudioProcessor::loadLaneDrum (int laneIndex, const juce::File& fi
     return true;
 }
 
-juce::Array<juce::File> PIGTrackerAudioProcessor::drumFiles (const juce::File& folder)
+juce::File PIGTrackerAudioProcessor::laneDrumFile (int laneIndex) const
 {
-    auto f = folder.findChildFiles (juce::File::findFiles, false, juce::String ("*") + pt::drumfile::kExtension);
-    f.sort();
-    return f;
+    if (laneIndex < 0 || laneIndex >= pt::kMaxLanes || lanes[(size_t) laneIndex].drum == nullptr) return {};
+    return pt::drumfile::find (lanes[(size_t) laneIndex].drum->file);
+}
+
+juce::String PIGTrackerAudioProcessor::moveLaneDrum (int laneIndex, const juce::File& folder)
+{
+    const auto from = laneDrumFile (laneIndex);
+    if (! from.existsAsFile()) return "This drum only lives in the project. Save it first";
+    if (from.getParentDirectory() == folder) return {};
+    const auto to = folder.getChildFile (from.getFileName());
+    if (to.exists()) return "There is already a " + from.getFileNameWithoutExtension() + " in " + folder.getFileName();          // moveFileTo would replace it
+    if (! folder.createDirectory() || ! from.moveFileTo (to)) return "Couldn't move " + from.getFileName();
+    for (auto& l : lanes) if (l.drum != nullptr && l.drum->file.getFileName() == from.getFileName() && ! l.drum->file.existsAsFile()) l.drum->file = to;
+    return {};
 }
 
 bool PIGTrackerAudioProcessor::stepLaneDrum (int laneIndex, int direction)
 {
     if (laneIndex < 0 || laneIndex >= pt::kMaxLanes) return false;
-    const auto& ln = lanes[(size_t) laneIndex];
-    const auto now = ln.drum != nullptr ? ln.drum->file : juce::File();
-    const auto files = drumFiles (now.existsAsFile() ? now.getParentDirectory() : pt::drumfile::folder());
+    const auto now = laneDrumFile (laneIndex);
+    auto files = pt::drumfile::in (now.existsAsFile() ? now.getParentDirectory() : pt::drumfile::folder());
+    if (files.isEmpty()) files = pt::drumfile::all (pt::drumfile::folder());          // all of them are in folders
     if (files.isEmpty()) return false;
     const int i = files.indexOf (now), n = files.size();
     return loadLaneDrum (laneIndex, files[i < 0 ? (direction > 0 ? 0 : n - 1) : (i + direction + n) % n]);
@@ -930,6 +941,7 @@ void PIGTrackerAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
         {
             t.setProperty ("drum", ln.drum->text, nullptr);
             t.setProperty ("drumFile", ln.drum->file.getFullPathName(), nullptr);
+            t.setProperty ("drumName", ln.drum->name, nullptr);
             t.setProperty ("playSample", ln.playSample, nullptr);
         }
         lt.appendChild (t, nullptr);
@@ -1010,6 +1022,7 @@ void PIGTrackerAudioProcessor::setStateInformation (const void* data, int sizeIn
             if (const auto text = t.getProperty ("drum").toString(); text.isNotEmpty())
                 if (auto d = pt::drumfile::read (text, juce::File (t.getProperty ("drumFile").toString())))
                 {
+                    d->name = t.getProperty ("drumName", d->name).toString();
                     setLaneDrum (l, std::move (d), false);          // its knobs came back with the parameters
                     compareLane (l, t.getProperty ("playSample", false));
                 }

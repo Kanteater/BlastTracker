@@ -92,6 +92,7 @@ sample both happen in the plugin.
 
 ### In the plugin today
 
+- **Drums in folders:** plain folders inside `~/dev/BlastTracker Drums`, shown as submenus. Sort them in Finder, or with "Move ... to" in the drum menu. New drums go to Kicks or Snares if those folders exist
 - **Three views of one pattern:** a step sequencer, an Impulse Tracker-style view with Schism keys, and a piano roll
 - Notes anywhere between the grid lines. Undo and redo for notes, grid, patterns and the order list (Cmd+Z, Cmd+Shift+Z)
 - 8 lanes with volume, pan and velocity sensitivity. Each plays a sample or a drum from the engine

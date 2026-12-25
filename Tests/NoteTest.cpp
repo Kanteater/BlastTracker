@@ -172,7 +172,7 @@ int main (int argc, char** argv)
 
     // A nudge keeps the hit's own variation: same drum hit, only earlier.
     {
-        const auto drums = PIGTrackerAudioProcessor::drumFiles (pt::drumfile::folder());
+        const auto drums = pt::drumfile::all (pt::drumfile::folder());
         if (! drums.isEmpty())
         {
             auto one = [&] (double t) { empty (16); p.changePattern ([t] (pt::Pattern& q) { q.put (0, t, hit(), 6); });

@@ -108,7 +108,7 @@ static double apart (const std::vector<float>& a, const std::vector<float>& b, i
 
 static void drumTests()
 {
-    const auto files = PIGTrackerAudioProcessor::drumFiles (pt::drumfile::folder());
+    const auto files = pt::drumfile::all (pt::drumfile::folder());
     std::cout << "--- drums: " << files.size() << " files in " << pt::drumfile::folder().getFullPathName() << std::endl;
     if (files.isEmpty()) { std::cout << "      no drums there, skipped" << std::endl; return; }
     auto find = [&] (const juce::String& n) { for (auto& f : files) if (f.getFileNameWithoutExtension().containsIgnoreCase (n)) return f; return files[0]; };
@@ -471,7 +471,7 @@ int main()
         }
         snapshot (0, "pig_editor.png");
         snapshot (1, "pig_tracker.png");
-        if (const auto f = PIGTrackerAudioProcessor::drumFiles (pt::drumfile::folder()); ! f.isEmpty())
+        if (const auto f = pt::drumfile::all (pt::drumfile::folder()); ! f.isEmpty())
         {
             d.loadLaneDrum (0, f[0]); snapshot (0, "pig_drum.png");
             d.loadLaneDrum (1, f.getLast()); d.selectedLane = 1; d.panelMore = true; snapshot (0, "pig_drum_more.png");

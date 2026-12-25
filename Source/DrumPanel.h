@@ -8,6 +8,57 @@
 #include "PluginProcessor.h"
 #include "Colours.h"
 
+// Asks for one line of text, on top of the plugin's own window. (JUCE's AlertWindow opens a window of its own, which can end up behind the DAW.)
+class Question : public juce::Component
+{
+public:
+    Question (const juce::String& what, const juce::String& yes, std::function<void (const juce::String&)> answer) : title (what), done (std::move (answer))
+    {
+        ok.setButtonText (yes);
+        for (auto* c : std::initializer_list<juce::Component*> { &text, &ok, &cancel }) addAndMakeVisible (*c);
+        text.setFont (juce::FontOptions (15.0f));
+        text.onReturnKey = ok.onClick = [this] { finish (true); };
+        text.onEscapeKey = cancel.onClick = [this] { finish (false); };
+    }
+
+    void start() { if (isShowing()) text.grabKeyboardFocus(); }
+
+    void paint (juce::Graphics& g) override
+    {
+        namespace C = pt::colours;
+        g.fillAll (juce::Colours::black.withAlpha (0.55f));
+        g.setColour (C::panel); g.fillRect (box);
+        g.setColour (C::accent); g.drawRect (box, 1);
+        g.setColour (C::text); g.setFont (juce::FontOptions (15.0f));
+        g.drawFittedText (title, box.reduced (16, 12).removeFromTop (22), juce::Justification::centredLeft, 1);
+    }
+
+    void resized() override
+    {
+        box = getLocalBounds().withSizeKeepingCentre (380, 130);
+        auto r = box.reduced (16, 12); r.removeFromTop (28);
+        text.setBounds (r.removeFromTop (28));
+        r.removeFromTop (10);
+        ok.setBounds (r.removeFromRight (120).withHeight (28)); r.removeFromRight (8); cancel.setBounds (r.removeFromRight (90).withHeight (28));
+    }
+
+    juce::TextEditor text;
+    juce::TextButton ok, cancel { "Cancel" };
+
+private:
+    juce::String title;
+    std::function<void (const juce::String&)> done;
+    juce::Rectangle<int> box;
+
+    void finish (bool yes)
+    {
+        if (! isVisible()) return;
+        const auto typed = text.getText();
+        setVisible (false);
+        if (yes) done (typed);
+    }
+};
+
 class DrumPanel : public juce::Component, public juce::FileDragAndDropTarget
 {
 public:
@@ -129,32 +180,55 @@ public:
 
     void chooseFrom (juce::Component& target)
     {
-        juce::PopupMenu m;
-        const auto files = addDrums (m, proc, lane(), 1);
+        juce::PopupMenu m, move;
+        const auto files = addDrums (m, proc, lane(), 1000);
+        const auto here = proc.laneDrumFile (lane());
+        const auto places = addPlaces (move, here.getParentDirectory(), 100);
+        move.addSeparator();
+        move.addItem (3, "New folder...");
         m.addSeparator();
-        m.addItem (-1, "Load another drum...");
+        m.addSubMenu (here.existsAsFile() ? "Move " + here.getFileNameWithoutExtension() + " to" : juce::String ("Move this drum to"), move, here.existsAsFile());
+        m.addItem (1, "Load another drum...");
+        m.addItem (2, "Show the drums in Finder");
         juce::Component::SafePointer<DrumPanel> safe (this);
-        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&target), [safe, files] (int id)
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&target), [safe, files, places] (int id)
         {
             if (safe == nullptr || id == 0) return;
-            if (id > 0) { safe->load (files[id - 1]); return; }
-            safe->chooser = std::make_unique<juce::FileChooser> ("Load a drum", pt::drumfile::folder(), juce::String ("*") + pt::drumfile::kExtension);
-            safe->chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [safe] (const juce::FileChooser& fc)
-            {
-                if (safe != nullptr && fc.getResult() != juce::File()) safe->load (fc.getResult());
-            });
+            if (id >= 1000)     safe->load (files[id - 1000]);
+            else if (id >= 100) safe->moveTo (places[id - 100]);
+            else if (id == 3)   safe->askForFolder();
+            else if (id == 2)   { const auto f = safe->proc.laneDrumFile (safe->lane()); if (f.existsAsFile()) f.revealToUser(); else { pt::drumfile::folder().createDirectory(); pt::drumfile::folder().startAsProcess(); } }
+            else                safe->browse();
         });
     }
 
-    // The drums in the user's folder as menu items, numbered from firstId. The one in use is ticked.
+    // The user's drums as menu items, numbered from firstId, with a submenu for every folder. The one in use is ticked.
     static juce::Array<juce::File> addDrums (juce::PopupMenu& m, const PIGTrackerAudioProcessor& p, int laneIndex, int firstId)
     {
-        const auto files = PIGTrackerAudioProcessor::drumFiles (pt::drumfile::folder());
-        const auto& ln = p.lane (laneIndex);
-        for (int i = 0; i < files.size(); ++i)
-            m.addItem (firstId + i, files[i].getFileNameWithoutExtension(), true, ln.drum != nullptr && ln.drum->file == files[i]);
+        juce::Array<juce::File> files;
+        addFolder (m, pt::drumfile::folder(), p.laneDrumFile (laneIndex), firstId, files, 0);
         if (files.isEmpty()) m.addItem (firstId + 9999, "No drums in " + pt::drumfile::folder().getFullPathName(), false);
         return files;
+    }
+
+    // The folders a drum can be moved to, the same way.
+    static juce::Array<juce::File> addPlaces (juce::PopupMenu& m, const juce::File& now, int firstId)
+    {
+        const auto home = pt::drumfile::folder();
+        juce::Array<juce::File> places { home };
+        m.addItem (firstId, "No folder", now != home, now == home);
+        std::function<void (const juce::File&, int)> add = [&] (const juce::File& in, int depth)
+        {
+            for (const auto& f : pt::drumfile::folders (in))
+            {
+                if (places.size() >= 800) return;
+                m.addItem (firstId + places.size(), f.getRelativePathFrom (home).replace ("/", " / "), now != f, now == f);
+                places.add (f);
+                if (depth + 1 < pt::drumfile::kDepth) add (f, depth + 1);
+            }
+        };
+        add (home, 0);
+        return places;
     }
 
     void paint (juce::Graphics& g) override
@@ -227,7 +301,62 @@ public:
     void fileDragExit (const juce::StringArray&) override { dropHover = false; repaint(); }
     void filesDropped (const juce::StringArray& f, int, int) override { dropHover = false; load (juce::File (f[0])); }
 
+    void moveTo (const juce::File& folder)
+    {
+        const auto error = proc.moveLaneDrum (lane(), folder);
+        if (onMessage) onMessage (error.isNotEmpty() ? error : proc.lane (lane()).drum->name + " is now in " + folder.getFileName());
+    }
+
+    void askForFolder()
+    {
+        auto* window = findParentComponentOfClass<juce::AudioProcessorEditor>();
+        if (window == nullptr) return;
+        juce::Component::SafePointer<DrumPanel> safe (this);
+        ask = std::make_unique<Question> ("Name of the new folder for " + proc.lane (lane()).name, "Move it there", [safe] (const juce::String& typed)
+        {
+            if (safe == nullptr) return;
+            const auto n = juce::File::createLegalFileName (typed).trim().trimCharactersAtStart (".");
+            if (n.isNotEmpty()) safe->moveTo (pt::drumfile::folder().getChildFile (n));
+        });
+        window->addAndMakeVisible (*ask);
+        ask->setBounds (window->getLocalBounds());
+        ask->start();
+    }
+
 private:
+    static bool addFolder (juce::PopupMenu& m, const juce::File& f, const juce::File& now, int firstId, juce::Array<juce::File>& files, int depth)
+    {
+        bool ticked = false;
+        if (depth < pt::drumfile::kDepth)
+            for (const auto& sub : pt::drumfile::folders (f))
+            {
+                juce::PopupMenu inside;
+                const int before = files.size();
+                const bool here = addFolder (inside, sub, now, firstId, files, depth + 1);
+                if (files.size() > before) m.addSubMenu (sub.getFileName(), inside, true, nullptr, here);          // empty ones only show under "Move to"
+                ticked = ticked || here;
+            }
+        const auto loose = pt::drumfile::in (f);
+        if (m.getNumItems() > 0 && ! loose.isEmpty()) m.addSeparator();
+        for (const auto& d : loose)
+        {
+            m.addItem (firstId + files.size(), d.getFileNameWithoutExtension(), true, d == now);
+            ticked = ticked || d == now;
+            files.add (d);
+        }
+        return ticked;
+    }
+
+    void browse()
+    {
+        juce::Component::SafePointer<DrumPanel> safe (this);
+        chooser = std::make_unique<juce::FileChooser> ("Load a drum", pt::drumfile::folder(), juce::String ("*") + pt::drumfile::kExtension);
+        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [safe] (const juce::FileChooser& fc)
+        {
+            if (safe != nullptr && fc.getResult() != juce::File()) safe->load (fc.getResult());
+        });
+    }
+
     static constexpr int kRow = 138, kSwitches = 32, kLeft = 216;
 
     PIGTrackerAudioProcessor& proc;
@@ -243,6 +372,7 @@ private:
     juce::OwnedArray<juce::AudioProcessorValueTreeState::SliderAttachment> knobA;
     juce::OwnedArray<juce::AudioProcessorValueTreeState::ButtonAttachment> switchA;
     std::unique_ptr<juce::FileChooser> chooser;
+    std::unique_ptr<Question> ask;
     int shownLane = -1;
     bool attached = false, dropHover = false;
 
@@ -333,7 +463,8 @@ private:
     {
         const auto& ln = proc.lane (lane());
         if (ln.drum == nullptr) return;
-        const auto dir = ln.drum->file.existsAsFile() ? ln.drum->file.getParentDirectory() : pt::drumfile::folder();
+        const auto now = proc.laneDrumFile (lane());
+        const auto dir = now.existsAsFile() ? now.getParentDirectory() : pt::drumfile::folderFor (ln.drum->snare);
         chooser = std::make_unique<juce::FileChooser> ("Save this drum", dir.getNonexistentChildFile (ln.name, pt::drumfile::kExtension, false),
                                                        juce::String ("*") + pt::drumfile::kExtension);
         juce::Component::SafePointer<DrumPanel> safe (this);

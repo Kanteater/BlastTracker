@@ -34,6 +34,48 @@ inline juce::File folder()
     return dev.isDirectory() ? dev : F::getSpecialLocation (F::userMusicDirectory).getChildFile ("BlastTracker Drums");
 }
 
+// Folders inside the drum folder are how drums are sorted. They are plain folders, so Finder can sort them too.
+inline juce::Array<juce::File> folders (const juce::File& in)
+{
+    auto f = in.findChildFiles (juce::File::findDirectories | juce::File::ignoreHiddenFiles, false);
+    f.sort();
+    return f;
+}
+
+inline juce::Array<juce::File> in (const juce::File& f)          // right in this folder
+{
+    auto d = f.findChildFiles (juce::File::findFiles | juce::File::ignoreHiddenFiles, false, juce::String ("*") + kExtension);
+    d.sort();
+    return d;
+}
+
+constexpr int kDepth = 4;          // folders in folders; also the end of a link that leads back to itself
+
+inline juce::Array<juce::File> all (const juce::File& f, int depth = 0)
+{
+    juce::Array<juce::File> d;
+    if (depth < kDepth) for (const auto& sub : folders (f)) d.addArray (all (sub, depth + 1));
+    d.addArray (in (f));
+    return d;
+}
+
+// Where a drum is now. If it was moved to another folder in Finder, it's found there by its name.
+inline juce::File find (const juce::File& f)
+{
+    if (f == juce::File() || f.existsAsFile()) return f;
+    juce::File found;
+    for (const auto& d : all (folder()))
+        if (d.getFileName() == f.getFileName()) { if (found != juce::File()) return {}; found = d; }          // two of them: can't tell which
+    return found;
+}
+
+// A new drum goes to Kicks or Snares if there is such a folder.
+inline juce::File folderFor (bool snare)
+{
+    const auto f = folder().getChildFile (snare ? "Snares" : "Kicks");
+    return f.isDirectory() ? f : folder();
+}
+
 inline double number (const juce::var& v, double lo, double hi, double other = 0)
 {
     const double d = v.isVoid() ? other : (double) v;
@@ -108,7 +150,13 @@ inline std::unique_ptr<DrumData> read (const juce::String& text, const juce::Fil
     return d;
 }
 
-inline std::unique_ptr<DrumData> read (const juce::File& file) { return isDrum (file) && file.getSize() < 4 * 1024 * 1024 ? read (file.loadFileAsString(), file) : nullptr; }
+inline std::unique_ptr<DrumData> read (const juce::File& file)
+{
+    if (! isDrum (file) || file.getSize() >= 4 * 1024 * 1024) return nullptr;
+    auto d = read (file.loadFileAsString(), file);
+    if (d != nullptr) d->name = file.getFileNameWithoutExtension();          // it may have been renamed in Finder
+    return d;
+}
 
 // The same drum with another name and other starting settings.
 inline juce::String withSettings (const DrumData& d, const juce::String& name, const juce::NamedValueSet& start)

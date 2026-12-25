@@ -126,6 +126,11 @@ BlastTracker II (libopenmpt). All planned features, with where each one stands:
   projects), `Tests/build_drum_test.sh` with `research/recipe/live_check.py` and `live_check2.py` (against the lab). `Tests/run_make_test.sh <kick.wav> <snare.wav>` makes two real drums through the plugin (a few minutes; set
   `BLASTTRACKER_DRUMS` to a test folder).
 
+- **Drum folders** (`drumfile::folders/in/all/find`): plain folders, up to four deep. A drum is called what its
+  file is called. A project holds the whole drum, so moving or renaming a file never breaks one; a moved file is
+  found again by its name. Questions are drawn inside the plugin's window (`Question` in DrumPanel.h). JUCE's
+  AlertWindow opens its own window and crashes where there is no screen, as in the tests. Test: `run_folder_test.sh`.
+
 ## Bus layout plan
 
 - Now: no audio input, one stereo main output, MIDI in. MIDI out is already

@@ -98,6 +98,8 @@ public:
     // Drums made by the engine (.blastdrum)
     bool loadLaneDrum (int lane, const juce::File& file);         // false if it isn't one; sets the lane's knobs to the drum's own settings
     bool stepLaneDrum (int lane, int direction);                  // the next or previous drum in its folder
+    juce::String moveLaneDrum (int lane, const juce::File& folder);   // puts the drum's file into another folder; what went wrong, or nothing
+    juce::File laneDrumFile (int lane) const;                     // where it is now, or no file
     bool saveLaneDrum (int lane, const juce::File& file);         // the drum with the knobs as they are now
     void resetLaneDrum (int lane);                                // knobs back to where the drum starts
     void hitLane (int lane, int vol);                             // play it once
@@ -108,7 +110,6 @@ public:
     void cancelLaneDrum (int lane) { maker.cancel (lane); }
     pt::DrumMaker::State makerState (int lane) const { return maker.state (lane); }
     std::function<void (const juce::String&)> onMakerMessage;     // the editor sets this while it's open
-    static juce::Array<juce::File> drumFiles (const juce::File& folder);
     static juce::String knobParamId (int lane, int knob) { return "lane" + juce::String (lane + 1) + "_x_" + pt::knobs::all()[(size_t) knob].id; }
 
     static juce::String laneParamId (int lane, const char* what) { return "lane" + juce::String (lane + 1) + "_" + what; }

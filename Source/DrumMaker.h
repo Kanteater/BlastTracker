@@ -157,7 +157,7 @@ private:
     // Runs one job to its end. Gives what went wrong, or nothing.
     juce::String work (const Job& job, Result& r)
     {
-        const auto drums = drumfile::folder();
+        const auto drums = drumfile::folderFor (job.kind.contains ("snare"));
         if (! drums.createDirectory()) return "Couldn't make the folder " + drums.getFullPathName();
 
         const juce::StringArray args { python().getFullPathName(), lab().getChildFile ("make.py").getFullPathName(), job.sample.getFullPathName() + (job.number > 0 ? ":" + juce::String (job.number) : juce::String()), job.kind,
