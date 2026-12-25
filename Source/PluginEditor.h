@@ -5,6 +5,7 @@
 #include "StepView.h"
 #include "TrackerView.h"
 #include "OrderList.h"
+#include "DrumPanel.h"
 
 // Left-hand strip for one lane: colour, sample name (click to load), volume, pan, velocity.
 class LaneStrip : public juce::Component, public juce::FileDragAndDropTarget
@@ -15,6 +16,10 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
     void refresh();
+    std::function<void (int)> onSelect;
+    std::function<void (const juce::String&)> onMessage;
+    void tick();      // shows how far this lane's drum is while one is being made
+    void mouseDown (const juce::MouseEvent&) override { if (onSelect) onSelect (lane); }
 
     bool isInterestedInFileDrag (const juce::StringArray& files) override;
     void filesDropped (const juce::StringArray& files, int, int) override;
@@ -27,8 +32,11 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> volA, panA, velA;
     std::unique_ptr<juce::FileChooser> chooser;
     bool dropHover = false;
+    float making = -1;     // 0 - 1 while a drum is being made, else -1
 
     void showMenu();
+    void load (const juce::File& f);
+    void paintOverChildren (juce::Graphics&) override;
     void fileDragEnter (const juce::StringArray&, int, int) override { dropHover = true; repaint(); }
     void fileDragExit (const juce::StringArray&) override { dropHover = false; repaint(); }
 };
@@ -77,6 +85,9 @@ private:
     TrackerView trackerView;
     OrderList orderList;
     juce::OwnedArray<LaneStrip> strips;
+    DrumPanel drumPanel;
+    juce::TextButton drumTab { "Drum knobs" };
+    int trackerLane = 0, panelShown = 0;
 
     juce::uint32 seenVersion = 0;
 
@@ -85,6 +96,9 @@ private:
     void updatePageLabel();
     void setViewMode (int mode);
     void refreshEntrySettings();
+    void selectLane (int lane);
+    void fitPanel (int heightBefore);
+    int panelHeight() const { return proc.panelOpen ? drumPanel.wantedHeight() : 0; }
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PIGTrackerAudioProcessorEditor)
 };

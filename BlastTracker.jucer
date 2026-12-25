@@ -22,6 +22,11 @@
       <FILE id="PtSrc9" name="Colours.h" compile="0" resource="0" file="Source/Colours.h"/>
       <FILE id="PtSrcA" name="TrackerView.h" compile="0" resource="0" file="Source/TrackerView.h"/>
       <FILE id="PtSrcB" name="OrderList.h" compile="0" resource="0" file="Source/OrderList.h"/>
+      <FILE id="PtSrcC" name="DrumEngine.h" compile="0" resource="0" file="Source/DrumEngine.h"/>
+      <FILE id="PtSrcD" name="DrumFile.h" compile="0" resource="0" file="Source/DrumFile.h"/>
+      <FILE id="PtSrcE" name="DrumKnobs.h" compile="0" resource="0" file="Source/DrumKnobs.h"/>
+      <FILE id="PtSrcF" name="DrumPanel.h" compile="0" resource="0" file="Source/DrumPanel.h"/>
+      <FILE id="DrMk01" name="DrumMaker.h" compile="0" resource="0" file="Source/DrumMaker.h"/>
     </GROUP>
   </MAINGROUP>
   <MODULES>

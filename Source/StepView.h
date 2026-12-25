@@ -16,6 +16,7 @@ public:
     explicit StepView (PIGTrackerAudioProcessor& p) : proc (p) { startTimerHz (30); }
 
     std::function<void()> onPageChanged;
+    std::function<void (int)> onLaneClicked;
     bool follow = true;
 
     int rowsPerPage() const { return proc.pattern().rowsPerBar() * juce::jmax (1, proc.barsVisible); }
@@ -105,6 +106,7 @@ public:
     {
         int row, l;
         if (! cellAt (e.position, row, l)) return;
+        if (onLaneClicked) onLaneClicked (l);
 
         if (e.mods.isPopupMenu()) { showCellMenu (row, l); return; }
 

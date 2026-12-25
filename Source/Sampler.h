@@ -7,6 +7,7 @@
 #include <array>
 #include <memory>
 #include "Pattern.h"
+#include "DrumFile.h"
 
 namespace pt
 {
@@ -26,6 +27,11 @@ struct Lane
     int midiNote   = 36;
     int chokeGroup = 0;                // 0 = none
     std::unique_ptr<SampleData> sample;
+    std::unique_ptr<DrumData> drum;    // if there is one, the lane plays it instead of the sample
+    bool playSample = false;           // unless this is on, to compare the two
+    juce::uint32 sampleTicket = 0;     // changes with every new sample
+
+    const DrumData* playingDrum() const { return playSample ? nullptr : drum.get(); }
 };
 
 struct Trigger
@@ -36,6 +42,9 @@ struct Trigger
     float gain;      // already includes velocity sensitivity
     float rate;      // playback speed from the note (C-5 = 1)
     Kind  kind;
+    float strength = 100;   // drums only: how hard the hit is (%), its pitch, and where it is in the song
+    float note = 0;
+    uint64_t seed = 0;
 };
 
 class Sampler

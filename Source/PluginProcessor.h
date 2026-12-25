@@ -6,6 +6,8 @@
 #include <optional>
 #include "Pattern.h"
 #include "Sampler.h"
+#include "DrumKnobs.h"
+#include "DrumMaker.h"
 
 class PIGTrackerAudioProcessor : public juce::AudioProcessor
 {
@@ -76,6 +78,22 @@ public:
     void useBuiltInSound (int lane, int sound);
     juce::String loadKitFolder (const juce::File& folder);   // returns a short report
 
+    // Drums made by the engine (.blastdrum)
+    bool loadLaneDrum (int lane, const juce::File& file);         // false if it isn't one; sets the lane's knobs to the drum's own settings
+    bool stepLaneDrum (int lane, int direction);                  // the next or previous drum in its folder
+    bool saveLaneDrum (int lane, const juce::File& file);         // the drum with the knobs as they are now
+    void resetLaneDrum (int lane);                                // knobs back to where the drum starts
+    void hitLane (int lane, int vol);                             // play it once
+    void compareLane (int lane, bool playSample);                 // the lane's sample instead of its drum, or back
+
+    // A drum made from the lane's sample, in the background. When it's ready the lane plays it.
+    juce::String makeLaneDrum (int lane, int kind, int strength); // returns what went wrong, or nothing
+    void cancelLaneDrum (int lane) { maker.cancel (lane); }
+    pt::DrumMaker::State makerState (int lane) const { return maker.state (lane); }
+    std::function<void (const juce::String&)> onMakerMessage;     // the editor sets this while it's open
+    static juce::Array<juce::File> drumFiles (const juce::File& folder);
+    static juce::String knobParamId (int lane, int knob) { return "lane" + juce::String (lane + 1) + "_x_" + pt::knobs::all()[(size_t) knob].id; }
+
     static juce::String laneParamId (int lane, const char* what) { return "lane" + juce::String (lane + 1) + "_" + what; }
 
     // Editor settings saved with the project.
@@ -83,6 +101,8 @@ public:
     int viewMode = 0;      // 0 = step view, 1 = tracker view
     int octave = 5;        // tracker note entry octave (5: Z = C-5 = the sample's own pitch)
     int editStep = 1;      // rows the tracker cursor moves after entering something
+    int selectedLane = 0;  // the lane the drum panel shows
+    bool panelOpen = true, panelMore = false;
     int trackerColumns = 3; // channel separation in the tracker: 0 none, 1 dividers, 2 stripes, 3 both
 
     // Shown by the editor.
@@ -101,7 +121,9 @@ private:
     struct Segment { const pt::Pattern* pattern; int patternIndex; int orderIndex; double start, end; };
     bool locate (double beat, bool songMode, Segment& seg) const;
     void scheduleTicks (double startBeat, double bpm, int numSamples, double sr, bool songMode);
-    void addTrigger (int offset, int lane, const pt::TickEvent& ev);
+    void addTrigger (int offset, int lane, const pt::TickEvent& ev, uint64_t place);
+    void setLaneDrum (int lane, std::unique_ptr<pt::DrumData> d, bool useItsSettings);
+    void playTrigger (const pt::Trigger& t);
 
     juce::SpinLock lock;   // guards songData, editPattern and lane samples between editor and audio
     pt::Song songData;
@@ -109,7 +131,11 @@ private:
     std::array<pt::Lane, pt::kMaxLanes> lanes;
     int numActiveLanes = pt::kDefaultLanes;
     pt::Sampler sampler;
+    pt::drum::Player drums;
+    uint64_t handHits = 0;   // hits that aren't in the song (typed, or played while stopped) just count up
     juce::AudioFormatManager formats;
+    pt::DrumMaker maker;
+    void drumMade (const pt::DrumMaker::Result& r);
 
     // Rows-per-beat changes are computed from the pattern as it was before the
     // first change, so going 4 -> 3 -> 4 gives back exactly what you had.
@@ -131,6 +157,7 @@ private:
     int numPreviews = 0;   // guarded by lock
 
     std::array<std::atomic<float>*, pt::kMaxLanes> pVol {}, pPan {}, pVel {};
+    std::array<std::array<std::atomic<float>*, pt::knobs::Count>, pt::kMaxLanes> pKnob {};
     std::atomic<float>* pSync = nullptr;
     std::atomic<float>* pPlay = nullptr;
     std::atomic<float>* pBpm = nullptr;

@@ -47,6 +47,7 @@ PIGTrackerAudioProcessor::PIGTrackerAudioProcessor()
         pVol[(size_t) l] = params.getRawParameterValue (laneParamId (l, "vol"));
         pPan[(size_t) l] = params.getRawParameterValue (laneParamId (l, "pan"));
         pVel[(size_t) l] = params.getRawParameterValue (laneParamId (l, "vel"));
+        for (int k = 0; k < pt::knobs::Count; ++k) pKnob[(size_t) l][(size_t) k] = params.getRawParameterValue (knobParamId (l, k));
     }
     pSync   = params.getRawParameterValue ("sync");
     pPlay   = params.getRawParameterValue ("play");
@@ -55,6 +56,7 @@ PIGTrackerAudioProcessor::PIGTrackerAudioProcessor()
     pSongMode = params.getRawParameterValue ("songMode");
 
     makeDefaultSong();
+    maker.onDone = [this] (const pt::DrumMaker::Result& r) { drumMade (r); };
 
     // The standalone app has no host to follow, so start on our own clock.
     if (wrapperType == wrapperType_Standalone)
@@ -84,6 +86,25 @@ juce::AudioProcessorValueTreeState::ParameterLayout PIGTrackerAudioProcessor::cr
         layout.add (std::make_unique<AudioParameterFloat> (ParameterID { laneParamId (l, "vel"), 1 }, n + "velocity sensitivity",
                                                            NormalisableRange<float> (0.0f, 1.0f, 0.01f), 0.7f));
     }
+
+    // The drum knobs, after everything older projects know.
+    for (int l = 0; l < pt::kMaxLanes; ++l)
+        for (int k = 0; k < pt::knobs::Count; ++k)
+        {
+            const auto& d = pt::knobs::all()[(size_t) k];
+            const String name = "Lane " + String (l + 1) + " " + String (d.name).toLowerCase();
+            if (pt::knobs::isSwitch (k))
+            {
+                layout.add (std::make_unique<AudioParameterBool> (ParameterID { knobParamId (l, k), 1 }, name, d.normal > 0.5f));
+                continue;
+            }
+            NormalisableRange<float> range (d.lo, d.hi, d.step);
+            if (d.mid != 0) range.setSkewForCentre (d.mid);
+            layout.add (std::make_unique<AudioParameterFloat> (ParameterID { knobParamId (l, k), 1 }, name, range, d.normal,
+                                                               AudioParameterFloatAttributes()
+                                                                   .withStringFromValueFunction ([k] (float v, int) { return pt::knobs::text (k, v); })
+                                                                   .withValueFromStringFunction ([k] (const String& t) { return pt::knobs::value (k, t); })));
+        }
     return layout;
 }
 
@@ -113,6 +134,7 @@ void PIGTrackerAudioProcessor::makeDefaultSong()
 void PIGTrackerAudioProcessor::prepareToPlay (double sampleRate, int)
 {
     sampler.prepare (sampleRate);
+    drums.prepare (sampleRate);
     lastTickBeat = -1.0e9;
     lastEndBeat = -1.0e9;
 }
@@ -155,10 +177,10 @@ bool PIGTrackerAudioProcessor::locate (double beat, bool songMode, Segment& seg)
     return false;
 }
 
-void PIGTrackerAudioProcessor::addTrigger (int offset, int l, const pt::TickEvent& ev)
+void PIGTrackerAudioProcessor::addTrigger (int offset, int l, const pt::TickEvent& ev, uint64_t place)
 {
     if (ev.kind == pt::TickEvent::None || numTriggers >= kMaxTriggers) return;
-    pt::Trigger t { offset, l, 1.0f, 1.0f, pt::Trigger::Note };
+    pt::Trigger t { offset, l, 1.0f, 1.0f, pt::Trigger::Note, 100.0f, 0.0f, 0 };
     if (ev.kind == pt::TickEvent::Cut)      t.kind = pt::Trigger::Cut;
     else if (ev.kind == pt::TickEvent::Off) t.kind = pt::Trigger::Off;
     else
@@ -166,6 +188,11 @@ void PIGTrackerAudioProcessor::addTrigger (int offset, int l, const pt::TickEven
         // The volume column is a plain volume, like IT (linear, 0..64).
         t.gain = (float) ev.vol / 64.0f;
         t.rate = std::pow (2.0f, (float) (ev.note - pt::kDefaultNote) / 12.0f);
+        // For a drum it is how hard it's hit. What varies from hit to hit comes from the
+        // hit's place in the song, so it's the same on every play.
+        t.strength = 100.0f * t.gain;
+        t.note = (float) (ev.note - pt::kDefaultNote);
+        t.seed = pt::drum::Rng::mix (place * 0x9e3779b97f4a7c15ull + (uint64_t) l + 1);
     }
     triggers[(size_t) numTriggers++] = t;
 }
@@ -196,8 +223,11 @@ void PIGTrackerAudioProcessor::scheduleTicks (double startBeat, double bpm, int 
             const int offset = juce::jlimit (0, numSamples - 1, (int) std::lround ((tb - startBeat) / beatsPerSample));
             const int row  = juce::jlimit (0, p.rows - 1, (int) (k / speed));
             const int tick = (int) (k % speed);
+            // Its place: which time around, where in the order list, which pattern, which tick.
+            const auto round = (uint64_t) std::llround (std::floor (seg.start / (songMode ? songData.lengthInBeats() : p.lengthInBeats()) + 1.0e-6));
+            const uint64_t place = pt::drum::Rng::mix ((round << 32) ^ ((uint64_t) (seg.orderIndex + 1) << 20) ^ (uint64_t) seg.patternIndex) + (uint64_t) k;
             for (int l = 0; l < numActiveLanes; ++l)
-                addTrigger (offset, l, pt::eventAt (p, row, l, tick, speed));
+                addTrigger (offset, l, pt::eventAt (p, row, l, tick, speed), place);
             lastTickBeat = tb;
         }
         if (seg.end <= b) break;
@@ -227,22 +257,6 @@ void PIGTrackerAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
 
     numTriggers = 0;
 
-    // Incoming MIDI notes play lanes directly.
-    for (const auto meta : midi)
-    {
-        const auto m = meta.getMessage();
-        if (! m.isNoteOn()) continue;
-        for (int l = 0; l < numActiveLanes && numTriggers < kMaxTriggers; ++l)
-            if (lanes[(size_t) l].midiNote == m.getNoteNumber())
-            {
-                const float sens = pVel[(size_t) l]->load();
-                triggers[(size_t) numTriggers++] = { juce::jlimit (0, n - 1, meta.samplePosition), l,
-                                                     std::pow (m.getFloatVelocity(), 2.0f * sens), 1.0f,
-                                                     pt::Trigger::Note };
-            }
-    }
-    midi.clear();   // MIDI out comes in Phase 3
-
     // Where are we in the music?
     double bpm = pBpm->load();
     bool running = false;
@@ -271,12 +285,33 @@ void PIGTrackerAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
     }
     shownBpm = bpm;
 
+    // Incoming MIDI notes play lanes directly.
+    for (const auto meta : midi)
+    {
+        const auto m = meta.getMessage();
+        if (! m.isNoteOn()) continue;
+        for (int l = 0; l < numActiveLanes && numTriggers < kMaxTriggers; ++l)
+            if (lanes[(size_t) l].midiNote == m.getNoteNumber())
+            {
+                const float sens = pVel[(size_t) l]->load();
+                const float v = m.getFloatVelocity();
+                // A note's place in the song, to the nearest 1/48 beat, decides how the hit varies.
+                const uint64_t place = running ? (uint64_t) std::llround ((startBeat + meta.samplePosition * bpm / 60.0 / sr) * 48.0) + (1ull << 40)
+                                               : ++handHits + (1ull << 41);
+                triggers[(size_t) numTriggers++] = { juce::jlimit (0, n - 1, meta.samplePosition), l,
+                                                     std::pow (v, 2.0f * sens), 1.0f, pt::Trigger::Note,
+                                                     100.0f * std::pow (v, sens / 0.7f), 0.0f,
+                                                     pt::drum::Rng::mix (place * 0x9e3779b97f4a7c15ull + (uint64_t) l + 1) };
+            }
+    }
+    midi.clear();   // MIDI out comes in Phase 3
+
     const juce::SpinLock::ScopedLockType sl (lock);
 
     for (int i = 0; i < numPreviews && numTriggers < kMaxTriggers; ++i)
     {
         pt::TickEvent ev; ev.kind = pt::TickEvent::Note; ev.note = previews[(size_t) i].note; ev.vol = previews[(size_t) i].vol;
-        addTrigger (0, previews[(size_t) i].lane, ev);
+        addTrigger (0, previews[(size_t) i].lane, ev, ++handHits + (1ull << 41));
     }
     numPreviews = 0;
 
@@ -308,19 +343,45 @@ void PIGTrackerAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
         for (int l = 0; l < pt::kMaxLanes; ++l) gl[l] = 0.5f * (gl[l] + gr[l]);
 
     int pos = 0;
+    auto renderTo = [&] (int end)
+    {
+        if (end <= pos) return;
+        sampler.render (buffer, pos, end - pos, gl, gr);
+        drums.render (buffer.getWritePointer (0, pos), buffer.getNumChannels() > 1 ? buffer.getWritePointer (1, pos) : nullptr, end - pos, gl, gr);
+        pos = end;
+    };
     for (int i = 0; i < numTriggers; ++i)
     {
         const auto& t = triggers[(size_t) i];
-        sampler.render (buffer, pos, t.offset - pos, gl, gr);
-        pos = t.offset;
-        switch (t.kind)
-        {
-            case pt::Trigger::Note: sampler.trigger (lanes, t.lane, t.gain, t.rate); break;
-            case pt::Trigger::Cut:  sampler.releaseLane (t.lane, 0.003); break;
-            case pt::Trigger::Off:  sampler.releaseLane (t.lane, 0.05); break;
-        }
+        renderTo (t.offset);
+        playTrigger (t);
     }
-    sampler.render (buffer, pos, n - pos, gl, gr);
+    renderTo (n);
+}
+
+void PIGTrackerAudioProcessor::playTrigger (const pt::Trigger& t)
+{
+    const auto& ln = lanes[(size_t) t.lane];
+    if (t.kind != pt::Trigger::Note)
+    {
+        const double fade = t.kind == pt::Trigger::Cut ? 0.003 : 0.05;
+        sampler.releaseLane (t.lane, fade);
+        drums.releaseLane (t.lane, fade);
+        return;
+    }
+
+    if (ln.chokeGroup > 0)          // the sampler does this for its own voices
+        for (int l = 0; l < numActiveLanes; ++l)
+            if (l != t.lane && lanes[(size_t) l].chokeGroup == ln.chokeGroup)
+            {
+                drums.releaseLane (l, 0.006);
+                if (ln.playingDrum() != nullptr) sampler.releaseLane (l, 0.006);
+            }
+
+    if (ln.playingDrum() == nullptr) { sampler.trigger (lanes, t.lane, t.gain, t.rate); return; }
+    if (t.strength <= 0.0f) return;
+    const auto s = pt::knobs::toEngine ([this, &t] (int k) { return pKnob[(size_t) t.lane][(size_t) k]->load (std::memory_order_relaxed); });
+    drums.trigger (t.lane, ln.drum->recipe, s.k, t.strength, t.note, t.seed, s.strikes, s.spread, s.overlap, s.flat);
 }
 
 //==============================================================================
@@ -530,13 +591,18 @@ std::unique_ptr<pt::SampleData> PIGTrackerAudioProcessor::readSample (const juce
 
 void PIGTrackerAudioProcessor::setLaneSample (int laneIndex, std::unique_ptr<pt::SampleData> s)
 {
+    std::unique_ptr<pt::DrumData> oldDrum;
     {
         const juce::SpinLock::ScopedLockType sl (lock);
         sampler.stopLane (laneIndex);
         lanes[(size_t) laneIndex].name = s->name;
         std::swap (lanes[(size_t) laneIndex].sample, s);
+        std::swap (lanes[(size_t) laneIndex].drum, oldDrum);
+        lanes[(size_t) laneIndex].playSample = false;
+        ++lanes[(size_t) laneIndex].sampleTicket;
     }
     s.reset();   // old sample freed here, off the audio thread
+    oldDrum.reset();
     ++songVersion;
 }
 
@@ -554,6 +620,108 @@ void PIGTrackerAudioProcessor::useBuiltInSound (int laneIndex, int sound)
     if (laneIndex < 0 || laneIndex >= pt::kMaxLanes) return;
     setLaneSample (laneIndex, makeBuiltIn (sound));
 }
+
+//==============================================================================
+void PIGTrackerAudioProcessor::setLaneDrum (int laneIndex, std::unique_ptr<pt::DrumData> d, bool useItsSettings)
+{
+    {
+        const juce::SpinLock::ScopedLockType sl (lock);
+        sampler.stopLane (laneIndex);
+        lanes[(size_t) laneIndex].name = d->name;
+        std::swap (lanes[(size_t) laneIndex].drum, d);
+        lanes[(size_t) laneIndex].playSample = false;
+    }
+    d.reset();   // the old one is freed here; hits still ringing don't need it
+    if (useItsSettings) resetLaneDrum (laneIndex);
+    ++songVersion;
+}
+
+void PIGTrackerAudioProcessor::resetLaneDrum (int laneIndex)
+{
+    if (laneIndex < 0 || laneIndex >= pt::kMaxLanes || lanes[(size_t) laneIndex].drum == nullptr) return;
+    const auto start = lanes[(size_t) laneIndex].drum->start;
+    for (int k = 0; k < pt::knobs::Count; ++k)
+        if (auto* prm = params.getParameter (knobParamId (laneIndex, k)))
+        {
+            const auto& def = pt::knobs::all()[(size_t) k];
+            const auto* v = start.getVarPointer (def.id);
+            const float want = juce::jlimit (def.lo, def.hi, v != nullptr ? (float) *v : def.normal);
+            if (const float n = prm->convertTo0to1 (want); std::abs (n - prm->getValue()) > 1.0e-6f) prm->setValueNotifyingHost (n);
+        }
+}
+
+bool PIGTrackerAudioProcessor::loadLaneDrum (int laneIndex, const juce::File& file)
+{
+    if (laneIndex < 0 || laneIndex >= pt::kMaxLanes) return false;
+    auto d = pt::drumfile::read (file);
+    if (d == nullptr) return false;
+    setLaneDrum (laneIndex, std::move (d), true);
+    return true;
+}
+
+juce::Array<juce::File> PIGTrackerAudioProcessor::drumFiles (const juce::File& folder)
+{
+    auto f = folder.findChildFiles (juce::File::findFiles, false, juce::String ("*") + pt::drumfile::kExtension);
+    f.sort();
+    return f;
+}
+
+bool PIGTrackerAudioProcessor::stepLaneDrum (int laneIndex, int direction)
+{
+    if (laneIndex < 0 || laneIndex >= pt::kMaxLanes) return false;
+    const auto& ln = lanes[(size_t) laneIndex];
+    const auto now = ln.drum != nullptr ? ln.drum->file : juce::File();
+    const auto files = drumFiles (now.existsAsFile() ? now.getParentDirectory() : pt::drumfile::folder());
+    if (files.isEmpty()) return false;
+    const int i = files.indexOf (now), n = files.size();
+    return loadLaneDrum (laneIndex, files[i < 0 ? (direction > 0 ? 0 : n - 1) : (i + direction + n) % n]);
+}
+
+bool PIGTrackerAudioProcessor::saveLaneDrum (int laneIndex, const juce::File& file)
+{
+    if (laneIndex < 0 || laneIndex >= pt::kMaxLanes || lanes[(size_t) laneIndex].drum == nullptr) return false;
+    juce::NamedValueSet now;
+    for (int k = 0; k < pt::knobs::Count; ++k)
+        if (const float v = pKnob[(size_t) laneIndex][(size_t) k]->load(); std::abs (v - pt::knobs::all()[(size_t) k].normal) > 1.0e-4f)
+            now.set (pt::knobs::all()[(size_t) k].id, v);
+    const auto text = pt::drumfile::withSettings (*lanes[(size_t) laneIndex].drum, file.getFileNameWithoutExtension(), now);
+    file.getParentDirectory().createDirectory();
+    return file.replaceWithText (text) && loadLaneDrum (laneIndex, file);
+}
+
+void PIGTrackerAudioProcessor::compareLane (int laneIndex, bool playSample)
+{
+    if (laneIndex < 0 || laneIndex >= pt::kMaxLanes) return;
+    auto& ln = lanes[(size_t) laneIndex];
+    if (ln.drum == nullptr || ln.sample == nullptr || ln.playSample == playSample) return;
+    {
+        const juce::SpinLock::ScopedLockType sl (lock);
+        sampler.releaseLane (laneIndex, 0.003);
+        drums.releaseLane (laneIndex, 0.003);
+        ln.playSample = playSample;
+        ln.name = playSample ? ln.sample->name : ln.drum->name;
+    }
+    ++songVersion;
+}
+
+juce::String PIGTrackerAudioProcessor::makeLaneDrum (int laneIndex, int kind, int strength)
+{
+    if (laneIndex < 0 || laneIndex >= pt::kMaxLanes || lanes[(size_t) laneIndex].sample == nullptr) return "There is no sample on this lane";
+    const auto& ln = lanes[(size_t) laneIndex];
+    return maker.make (laneIndex, ln.sampleTicket, *ln.sample, kind, strength);
+}
+
+// The maker is done. If the lane has another sample by now, the drum only waits in the folder.
+void PIGTrackerAudioProcessor::drumMade (const pt::DrumMaker::Result& r)
+{
+    const auto name = r.drum.getFileNameWithoutExtension();
+    const bool wanted = lanes[(size_t) r.lane].sampleTicket == r.ticket && loadLaneDrum (r.lane, r.drum);
+    if (onMakerMessage)
+        onMakerMessage (name + (wanted ? " is ready on lane " + juce::String (r.lane + 1) : juce::String (" is ready in your drums"))
+                        + (r.note.isNotEmpty() ? " (" + r.note + ")" : juce::String()));
+}
+
+void PIGTrackerAudioProcessor::hitLane (int laneIndex, int vol) { previewNote (laneIndex, pt::kDefaultNote, vol); }
 
 juce::String PIGTrackerAudioProcessor::loadKitFolder (const juce::File& folder)
 {
@@ -617,6 +785,9 @@ void PIGTrackerAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
     root.setProperty ("editStep", editStep, nullptr);
     root.setProperty ("trackerColumns", trackerColumns, nullptr);
     root.setProperty ("editPattern", editPattern, nullptr);
+    root.setProperty ("selectedLane", selectedLane, nullptr);
+    root.setProperty ("panelOpen", panelOpen, nullptr);
+    root.setProperty ("panelMore", panelMore, nullptr);
     root.appendChild (params.copyState(), nullptr);
     root.appendChild (songData.toValueTree(), nullptr);
 
@@ -634,6 +805,12 @@ void PIGTrackerAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
         {
             t.setProperty ("file", ln.sample->file.getFullPathName(), nullptr);
             t.setProperty ("builtIn", ln.sample->builtIn, nullptr);
+        }
+        if (ln.drum != nullptr)          // the whole drum goes into the project, so it doesn't need the file
+        {
+            t.setProperty ("drum", ln.drum->text, nullptr);
+            t.setProperty ("drumFile", ln.drum->file.getFullPathName(), nullptr);
+            t.setProperty ("playSample", ln.playSample, nullptr);
         }
         lt.appendChild (t, nullptr);
     }
@@ -654,6 +831,10 @@ void PIGTrackerAudioProcessor::setStateInformation (const void* data, int sizeIn
     octave      = juce::jlimit (0, 9, (int) root.getProperty ("octave", 5));
     editStep    = juce::jlimit (0, 16, (int) root.getProperty ("editStep", 1));
     trackerColumns = juce::jlimit (0, 3, (int) root.getProperty ("trackerColumns", 3));
+
+    selectedLane   = juce::jlimit (0, pt::kDefaultLanes - 1, (int) root.getProperty ("selectedLane", 0));
+    panelOpen      = root.getProperty ("panelOpen", true);
+    panelMore      = root.getProperty ("panelMore", false);
 
     if (auto p = root.getChildWithName (params.state.getType()); p.isValid())
         params.replaceState (p.createCopy());
@@ -700,6 +881,12 @@ void PIGTrackerAudioProcessor::setStateInformation (const void* data, int sizeIn
             {
                 useBuiltInSound (l, builtIn >= 0 ? builtIn : l % pt::kit::kNumSounds);
             }
+            if (const auto text = t.getProperty ("drum").toString(); text.isNotEmpty())
+                if (auto d = pt::drumfile::read (text, juce::File (t.getProperty ("drumFile").toString())))
+                {
+                    setLaneDrum (l, std::move (d), false);          // its knobs came back with the parameters
+                    compareLane (l, t.getProperty ("playSample", false));
+                }
         }
     }
     ++songVersion;

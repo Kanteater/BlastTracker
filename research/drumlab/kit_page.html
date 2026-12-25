@@ -1,0 +1,41 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Kick copy test 5, muffled kick</title><meta name="viewport" content="width=device-width,initial-scale=1"><style>
+:root{color-scheme:dark;--bg:#111;--s:#1a1a1a;--t:#dcdcdc;--u:#9c9c9c;--g:#3a3a3a;--b:#4a95e6;--p:#2768b0}
+body{margin:0;background:var(--bg);color:var(--t);font:16px/1.5 system-ui,sans-serif}main{max-width:760px;margin:auto;padding:28px 20px 60px}h1{font-size:26px;margin:0 0 4px}h2{font-size:19px;margin:34px 0 4px}p{margin:4px 0;max-width:66ch}.u{color:var(--u)}
+.card{background:var(--s);border-radius:10px;padding:10px 16px;margin:10px 0}.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 0;border-top:1px solid var(--g)}.row:first-child{border:0}.row b{flex:1 1 190px;font-weight:600}.row span{flex:1 1 190px}
+button{font:inherit;color:var(--t);background:transparent;border:1px solid var(--g);border-radius:7px;padding:5px 12px;cursor:pointer;min-width:40px}button:hover{border-color:var(--b)}button.on{border-color:var(--b);background:color-mix(in srgb,var(--b) 18%,transparent)}button.pick{border-color:var(--b);background:var(--p);color:#fff}button:focus-visible{outline:2px solid var(--b);outline-offset:2px}
+label{margin-right:14px}#score{font-weight:600;min-height:1.5em}
+</style></head><body><main>
+<h1>Muffled kick, second try</h1><p class="u">BlastTracker, Big Rusty, a dampened 24-inch with a close mic. Use headphones: laptop speakers can't play most of a kick.</p>
+<p>There are two copies. The <b>full copy</b> was measured from all of this drum's strengths. The <b>one-hit copy</b> only knows a single hard hit, and borrows its soft-to-hard behaviour and its variation from the first kick. No samples in either.</p>
+<h2>1. Blind test</h2><p>In each pair, one is the real drum and the other is a copy, at the same strength and loudness. Half the pairs use the full copy and half the one-hit copy, shuffled. Pick the one you think is <b>real</b>.</p>
+<div class="card" id="blind"></div><p><button id="show">Show the answers</button> <button id="again">Start over</button> <span id="score" role="status"></span></p>
+<h2>2. Is the ringing gone?</h2><p>The full copy. "Before" is the exact clip from the last page; the first row was your pair 2.</p><div class="card" id="ping"></div>
+<h2>3. Is the downward swoop gone?</h2><p>The one-hit copy. "Before" is the exact clip from the last page; the first row was your pair 3. "Before, no bend" is the old copy with only its pitch bend switched off, to show whether the bend was the culprit.</p><div class="card" id="swoop"></div>
+<h2>4. Soft to hard</h2><p><label><input type="radio" name="g" value="same" checked> Same loudness</label><label><input type="radio" name="g" value="nat"> Natural loudness</label></p>
+<div class="card" id="ladder"></div>
+<h2>5. Fast double kick</h2><p>16 hits, fairly hard, at natural loudness.</p><div class="card" id="run"></div>
+<h2>6. A short pattern</h2><p>Mixed strengths at natural loudness, 16 hits.</p><div class="card" id="pat"></div>
+<h2>7. Four hits in a row</h2><p>All at the same strength. This kit's makers picked four very similar hits, so the real ones vary less than normal playing.</p><div class="card" id="four"></div>
+<h2>8. The bend control</h2><p>On this drum the bend is a quick pitch drop at the very start of the hit.</p><div class="card" id="bend"></div>
+<h2>9. What it's made of</h2><p>If something gives the copy away, see which part it's in.</p><div class="card" id="parts"></div>
+</main><script>
+const D=/*DATA*/;const $=s=>document.querySelector(s),LEN=.6;let ac,buf={},live=[],timers=[];
+let mg;const out=()=>{if(!mg){mg=ac.createGain();mg.gain.value=.7;mg.connect(ac.destination)}return mg};
+async function get(k){ac??=new AudioContext();if(ac.state!='running')await ac.resume();if(!buf[k]){const s=atob(D.audio[k].wav),u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i);buf[k]=await ac.decodeAudioData(u.buffer)}return buf[k]}
+function stop(){live.forEach(n=>{try{n.stop()}catch(e){}});live=[];timers.forEach(clearTimeout);timers=[];document.querySelectorAll('button.on').forEach(b=>b.classList.remove('on'))}
+async function play(btn,k,list,gap,mode){stop();btn.classList.add('on');const b=await get(k),t0=ac.currentTime+.06;list.forEach((i,j)=>{const s=ac.createBufferSource(),g=ac.createGain();s.buffer=b;g.gain.value=D.audio[k][mode][i];s.connect(g).connect(out());s.start(t0+j*gap,i*LEN,LEN);live.push(s)});timers.push(setTimeout(()=>btn.classList.remove('on'),(list.length*gap+.3)*1000))}
+const mode=()=>$('input[name=g]:checked').value,R=(a,n)=>Array.from({length:n},(_,i)=>a+i);
+function row(id,title,btns){const r=document.createElement('div');r.className='row';r.innerHTML=`<b>${title}</b>`;for(const[t,k,l,gap,m]of btns){const b=document.createElement('button');b.textContent=t;b.setAttribute('aria-label',title+': '+t);b.onclick=()=>play(b,k,l,gap,typeof m=='function'?m():m);r.append(b)}$('#'+id).append(r);return r}
+let flip,picks;
+function fresh(){stop();$('#blind').replaceChildren();$('#score').textContent='';$('#show').disabled=false;picks={};flip=D.strengths.map(()=>Math.random()<.5);const order=D.strengths.map((_,i)=>[Math.random(),i]).sort((a,b)=>a[0]-b[0]).map(q=>q[1]);
+order.forEach((p,n)=>{const re=2*p,co=2*p+1,[a,b]=flip[p]?[co,re]:[re,co],r=row('blind',`Pair ${n+1}`,[['Play A','blind',[a],.6,'same'],['Play B','blind',[b],.6,'same']]),s=document.createElement('span');s.append('Real one: ');['A','B'].forEach((q,i)=>{const e=document.createElement('button');e.textContent=q;e.setAttribute('aria-label',`Pair ${n+1}: ${q} is real`);e.onclick=()=>{if($('#show').disabled)return;picks[p]=i;r.querySelectorAll('.pick').forEach(x=>x.classList.remove('pick'));e.classList.add('pick')};s.append(e,' ')});r.append(s);r.dataset.p=p})}
+fresh();
+$('#again').onclick=fresh;
+$('#show').onclick=()=>{const n=Object.keys(picks).length;if(n<D.strengths.length){$('#score').textContent=`Pick one in every pair first (${n} of ${D.strengths.length} done).`;return}$('#show').disabled=true;let ok=0;const by=[0,0];document.querySelectorAll('#blind .row').forEach(r=>{const p=+r.dataset.p,real=flip[p]?1:0,hit=picks[p]==real;ok+=hit;const e=document.createElement('small');e.className='u';e.textContent=`${hit?'Right':'Wrong'}: ${'AB'[real]} was real (strength ${D.strengths[p]} of ${D.top}, ${D.kind[p]?'one-hit':'full'} copy)`;r.append(e);by[D.kind[p]]+=hit});$('#score').textContent=`You found the real one in ${ok} of ${D.strengths.length}. Against the full copy: ${by[0]} of 6. Against the one-hit copy: ${by[1]} of 6. Guessing gives about 3 each.`};
+const W=['Real drum','Full copy','One-hit copy'];W.forEach((w,j)=>{row('ladder',w,[['Soft to hard','ladder',R(5*j,5),.7,mode],...R(5*j,5).map((i,n)=>[n+1,'ladder',[i],.6,mode])]);row('run',w,[['Play','run',R(16*j,16),.11,'nat']]);row('pat',w,[['Play','pat',R(16*j,16),.2,'nat']]);row('four',w,[['Play four','four',R(4*j,4),.45,'nat']])});
+row('four','Full copy, one hit four times',[['Play four','four',Array(4).fill(12),.45,'nat']]);
+[['Pair 2',12],['Hard',13],['Medium',7]].forEach(([w,l],j)=>row('ping',`${w} (strength ${l})`,[['Real','ping',[3*j],.6,'same'],['Before','ping',[3*j+1],.6,'same'],['Now','ping',[3*j+2],.6,'same']]));
+[['Pair 3',11],['Softer',7],['Medium',9],['Hard',13]].forEach(([w,l],j)=>row('swoop',`${w} (strength ${l})`,[['Real','swoop',[4*j],.6,'same'],['Before','swoop',[4*j+1],.6,'same'],['Before, no bend','swoop',[4*j+2],.6,'same'],['Now','swoop',[4*j+3],.6,'same']]));
+row('bend','Hardest hit',[['None','bend',[0],.6,'same'],['As measured','bend',[1],.6,'same'],['Double','bend',[2],.6,'same'],['Four times','bend',[3],.6,'same']]);
+row('parts','Full copy, hard hit',[['Thump','parts',[0],.6,'nat'],['Ring','parts',[1],.6,'nat'],['Slap and hiss','parts',[2],.6,'nat'],['Together','parts',[3],.6,'nat']]);
+</script></body></html>

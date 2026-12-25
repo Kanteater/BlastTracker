@@ -1,0 +1,8 @@
+# pages with embedded audio, samples and measurement dumps stay out of git
+listen/
+out/kicks/
+__pycache__/
+out/jmind/
+out/one/
+out/recipe/
+out/pig/
