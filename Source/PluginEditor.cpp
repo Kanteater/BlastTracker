@@ -193,7 +193,7 @@ PIGTrackerAudioProcessorEditor::PIGTrackerAudioProcessorEditor (PIGTrackerAudioP
 
     playButton.setClickingTogglesState (true);
     playButton.setColour (juce::TextButton::buttonOnColourId, C::barRow.brighter (0.3f));
-    playButton.setTooltip ("Play/stop when Sync is off. Key: \\  With Shift: on from where it stopped");
+    playButton.setTooltip ("Play from the top, or stop, when Sync is off. Keys: \\ goes on from where it stopped, Shift+\\ starts from the top");
     playA = std::make_unique<BA> (proc.params, "play", playButton);
     syncA = std::make_unique<BA> (proc.params, "sync", syncButton);
     syncButton.setTooltip ("On: follow the host's tempo, play/stop and position. Off: use our own BPM and Play.");
@@ -385,7 +385,7 @@ bool PIGTrackerAudioProcessorEditor::keyPressed (const juce::KeyPress& key)
         undoRedo (key.getModifiers().isShiftDown());
         return true;
     }
-    // Start and stop on one key, like the Play button; with Shift it goes on from where it stopped. No view uses it, Return would also press whatever
+    // Start and stop on one key. It goes on from where it stopped; with Shift from the top, like the Play button. No view uses it, Return would also press whatever
     // button was clicked last, and the space bar is the DAW's. With Sync on the DAW does the playing.
     if ((key.getTextCharacter() == '\\' || key.getTextCharacter() == '|') && ! key.getModifiers().isCommandDown() && ! key.getModifiers().isCtrlDown() && ! key.getModifiers().isAltDown())
     {
@@ -395,9 +395,9 @@ bool PIGTrackerAudioProcessorEditor::keyPressed (const juce::KeyPress& key)
         playKeyHeld = true; playKeyAt = now;
         if (repeating) return true;
         auto* prm = proc.params.getParameter ("play");
-        if (prm->getValue() > 0.5f)              proc.stopPlayback();
-        else if (key.getModifiers().isShiftDown()) proc.resumePlayback();
-        else                                     prm->setValueNotifyingHost (1.0f);
+        if (prm->getValue() > 0.5f)                proc.stopPlayback();
+        else if (key.getModifiers().isShiftDown()) prm->setValueNotifyingHost (1.0f);
+        else                                       proc.resumePlayback();
         return true;
     }
     if (code == juce::KeyPress::F5Key) { proc.playSongFromTop(); return true; }

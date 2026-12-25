@@ -159,7 +159,7 @@ BlastTracker II (libopenmpt). All planned features, with where each one stands:
    digits for instrument/volume, letter + hex for effects. Transport keys
    in both views: F5 play song, F6 play pattern, F7 play from the cursor
    row (step view: first bar on screen), F8 stop where you are (press again to go back to
-   the top). Backslash starts and stops like the Play button, with Shift it goes on from the start of the row it stopped on (`resumeBeat`; F8 twice forgets it). Only with Sync off: no view uses it, Return
+   the top). Backslash stops, and goes on from the start of the row it stopped on (`resumeBeat`; F8 twice forgets it); with Shift it starts from the top, like the Play button. Only with Sync off: no view uses it, Return
    also presses the button that was clicked last, and the space bar is the DAW's.
    A plugin can't move the host's playhead, so F5-F7 switch Sync off and
    carry on at the host's tempo. In REAPER, turn on
