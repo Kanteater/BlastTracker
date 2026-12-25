@@ -108,7 +108,7 @@ sample both happen in the plugin.
 - Up to 200 patterns, an order list and song mode
 - Any grid (16ths, 32nds, triplets), and changing it keeps your timing
 - Volume per step, note delay, retrigger, note cut and note off
-- Follows REAPER's tempo and position, or runs on its own. F5 to F8 for play and stop, or `\` for both on one key when Sync is off
+- Follows REAPER's tempo and position, or runs on its own. F5 to F8 for play and stop, or `\` for both on one key when Sync is off (Shift+`\` goes on from where it stopped)
 - MIDI in, with the usual drum notes. The closed hat cuts off the open hat
 - VST3, AU and a standalone app
 

@@ -193,7 +193,7 @@ PIGTrackerAudioProcessorEditor::PIGTrackerAudioProcessorEditor (PIGTrackerAudioP
 
     playButton.setClickingTogglesState (true);
     playButton.setColour (juce::TextButton::buttonOnColourId, C::barRow.brighter (0.3f));
-    playButton.setTooltip ("Play/stop when Sync is off. Key: \\");
+    playButton.setTooltip ("Play/stop when Sync is off. Key: \\  With Shift: on from where it stopped");
     playA = std::make_unique<BA> (proc.params, "play", playButton);
     syncA = std::make_unique<BA> (proc.params, "sync", syncButton);
     syncButton.setTooltip ("On: follow the host's tempo, play/stop and position. Off: use our own BPM and Play.");
@@ -385,16 +385,19 @@ bool PIGTrackerAudioProcessorEditor::keyPressed (const juce::KeyPress& key)
         undoRedo (key.getModifiers().isShiftDown());
         return true;
     }
-    // Start and stop on one key, like the Play button. No view uses it, Return would also press whatever
+    // Start and stop on one key, like the Play button; with Shift it goes on from where it stopped. No view uses it, Return would also press whatever
     // button was clicked last, and the space bar is the DAW's. With Sync on the DAW does the playing.
-    if (key.getTextCharacter() == '\\' && ! key.getModifiers().isCommandDown() && ! key.getModifiers().isCtrlDown() && ! key.getModifiers().isAltDown())
+    if ((key.getTextCharacter() == '\\' || key.getTextCharacter() == '|') && ! key.getModifiers().isCommandDown() && ! key.getModifiers().isCtrlDown() && ! key.getModifiers().isAltDown())
     {
         if (proc.params.getRawParameterValue ("sync")->load() > 0.5f) return false;
         const auto now = juce::Time::getMillisecondCounter();
         const bool repeating = playKeyHeld && now - playKeyAt < 1000 && juce::KeyPress::isKeyCurrentlyDown (code);          // held down
         playKeyHeld = true; playKeyAt = now;
-        if (! repeating)
-            if (auto* prm = proc.params.getParameter ("play")) prm->setValueNotifyingHost (prm->getValue() > 0.5f ? 0.0f : 1.0f);
+        if (repeating) return true;
+        auto* prm = proc.params.getParameter ("play");
+        if (prm->getValue() > 0.5f)              proc.stopPlayback();
+        else if (key.getModifiers().isShiftDown()) proc.resumePlayback();
+        else                                     prm->setValueNotifyingHost (1.0f);
         return true;
     }
     if (code == juce::KeyPress::F5Key) { proc.playSongFromTop(); return true; }
@@ -410,6 +413,7 @@ bool PIGTrackerAudioProcessorEditor::keyPressed (const juce::KeyPress& key)
             proc.stopPlayback();
         else
         {
+            proc.forgetPosition();
             trackerView.cursorToTop();
             stepView.setPage (0);
             rollView.showAt (0, proc.selectedLane);
@@ -516,7 +520,7 @@ void PIGTrackerAudioProcessorEditor::updatePageLabel()
 
 void PIGTrackerAudioProcessorEditor::timerCallback()
 {
-    if (playKeyHeld && ! juce::KeyPress::isKeyCurrentlyDown ('\\')) playKeyHeld = false;
+    if (playKeyHeld && ! juce::KeyPress::isKeyCurrentlyDown ('\\') && ! juce::KeyPress::isKeyCurrentlyDown ('|')) playKeyHeld = false;
     const bool sync = syncButton.getToggleState();
     playButton.setEnabled (! sync);
     bpmSlider.setEnabled (! sync);
@@ -528,7 +532,7 @@ void PIGTrackerAudioProcessorEditor::timerCallback()
 
     const int row = proc.playRow.load();
     const auto& pat = proc.pattern();
-    posLabel.setText (row < 0 ? "Stopped"
+    posLabel.setText (row < 0 ? (! sync && proc.resumeRow() > 0 ? "Stopped at row " + juce::String (proc.resumeRow()).paddedLeft ('0', 2) : juce::String ("Stopped"))
                               : "Row " + juce::String (row).paddedLeft ('0', 2) + "/" + juce::String (pat.rows)
                                   + "  Bar " + juce::String (row / pat.rowsPerBar() + 1)
                                   + " Beat " + juce::String ((row % pat.rowsPerBar()) / pat.rowsPerBeat + 1),

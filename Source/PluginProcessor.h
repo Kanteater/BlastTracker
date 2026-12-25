@@ -83,6 +83,9 @@ public:
     // Transport keys (IT's F5-F8). A plugin can't move the host's playhead, so
     // these switch to our own clock (Sync off) at the host's current tempo.
     void playSongFromTop();
+    void resumePlayback();            // on from the row where it last stopped
+    void forgetPosition() { resumeBeat = 0.0; }
+    int  resumeRow() const;           // that row, in its own pattern
     void playPatternFrom (int row);   // loops the edit pattern from this row
     void playFromRow (int row);       // song mode: from this row of the edit pattern's place in the order list
     void stopPlayback();
@@ -174,6 +177,8 @@ private:
 
     // Transport
     double freeBeats = 0.0;
+    std::atomic<double> resumeBeat { 0.0 };          // where free playback is, and after a stop where it was
+    double resumePoint (int& row) const;
     std::atomic<double> pendingStartBeat { -1.0 };   // set by the transport keys
     void startFreeAt (double beat, bool songMode);
     double lastEndBeat = -1.0e9;

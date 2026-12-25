@@ -285,6 +285,7 @@ void PIGTrackerAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
         if (const double s = pendingStartBeat.exchange (-1.0); s >= 0.0) freeBeats = s;
         running = true;
         startBeat = freeBeats;
+        resumeBeat = freeBeats;
         freeBeats += n * bpm / 60.0 / sr;
     }
     else
@@ -478,6 +479,25 @@ void PIGTrackerAudioProcessor::startFreeAt (double beat, bool songMode)
 void PIGTrackerAudioProcessor::playSongFromTop()
 {
     startFreeAt (0.0, true);
+}
+
+// The start of the row it stopped on, so that row's hits aren't cut into.
+double PIGTrackerAudioProcessor::resumePoint (int& row) const
+{
+    Segment seg {};
+    const double beat = resumeBeat.load();
+    row = 0;
+    if (beat <= 0.0 || ! locate (beat, pSongMode->load() > 0.5f, seg)) return 0.0;
+    row = juce::jlimit (0, seg.pattern->rows - 1, (int) std::floor ((beat - seg.start) * seg.pattern->rowsPerBeat + 1.0e-6));
+    return seg.start + row / (double) seg.pattern->rowsPerBeat;
+}
+
+int PIGTrackerAudioProcessor::resumeRow() const { int row; resumePoint (row); return row; }
+
+void PIGTrackerAudioProcessor::resumePlayback()
+{
+    int row;
+    startFreeAt (resumePoint (row), pSongMode->load() > 0.5f);
 }
 
 void PIGTrackerAudioProcessor::playPatternFrom (int row)

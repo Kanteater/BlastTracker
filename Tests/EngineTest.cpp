@@ -498,6 +498,28 @@ int main()
             }
             check (toggles, "backslash starts and stops, from all three views"); check (left, "no view uses backslash for anything else"); check (quiet, "it leaves Cmd and a synced plugin alone");
             d.viewMode = 0;
+            // With Shift it goes on from the row where it stopped, in a pattern and in a song.
+            const juce::KeyPress on ('|', juce::ModifierKeys::shiftModifier, '|'), f8 (juce::KeyPress::F8Key);
+            juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer m; d.setPlayConfigDetails (0, 2, 48000, 512); d.prepareToPlay (48000, 512);
+            auto run = [&] (int blocks) { for (int i = 0; i < blocks; ++i) { b.clear(); d.processBlock (b, m); } };
+            std::unique_ptr<juce::AudioProcessorEditor> ed (d.createEditor());
+            d.setOrderPattern (0, 0); d.insertOrder (0);          // the same pattern twice
+            const bool twice = d.song().order.size() >= 2;
+            for (float song : { 0.0f, 1.0f })
+            {
+                d.params.getParameter ("songMode")->setValueNotifyingHost (song); d.forgetPosition(); run (1);
+                const int perPattern = (int) (d.pattern().lengthInBeats() * 60.0 / d.shownBpm.load() * 48000 / 512);
+                ed->keyPressed (slash); run (song > 0 ? perPattern + 100 : 100); const int row = d.playRow.load(), order = d.playOrder.load();
+                ed->keyPressed (on); run (3); const bool stopped = ! play() && d.playRow.load() < 0;
+                ed->keyPressed (on); run (1); const int again = d.playRow.load(), orderAgain = d.playOrder.load();
+                run (60); const bool goes = d.playRow.load() > row;
+                ed->keyPressed (slash); run (2); ed->keyPressed (slash); run (1); const int top = d.playRow.load(), topOrder = d.playOrder.load();
+                run (100); ed->keyPressed (f8); run (1); ed->keyPressed (f8); ed->keyPressed (on); run (1); const int after = d.playRow.load();
+                ed->keyPressed (slash); run (1);
+                check (row > 2 && stopped && again == row && order == orderAgain && goes && (song == 0 || (twice && order == 1)), juce::String (song > 0 ? "song" : "pattern") + ": Shift+backslash stops, then goes on from row " + juce::String (row) + " (" + juce::String (again) + "), entry " + juce::String (order) + " (" + juce::String (orderAgain) + ")");
+                check (top == 0 && topOrder <= 0 && after == 0, "without Shift from the top; after F8 twice Shift starts at the top too");
+            }
+            d.params.getParameter ("songMode")->setValueNotifyingHost (0);
         }
         snapshot (0, "pig_editor.png");
         snapshot (1, "pig_tracker.png");
