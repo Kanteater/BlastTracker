@@ -193,7 +193,7 @@ PIGTrackerAudioProcessorEditor::PIGTrackerAudioProcessorEditor (PIGTrackerAudioP
 
     playButton.setClickingTogglesState (true);
     playButton.setColour (juce::TextButton::buttonOnColourId, C::barRow.brighter (0.3f));
-    playButton.setTooltip ("Play/stop in free mode (when Sync is off)");
+    playButton.setTooltip ("Play/stop when Sync is off. Key: \\");
     playA = std::make_unique<BA> (proc.params, "play", playButton);
     syncA = std::make_unique<BA> (proc.params, "sync", syncButton);
     syncButton.setTooltip ("On: follow the host's tempo, play/stop and position. Off: use our own BPM and Play.");
@@ -385,6 +385,18 @@ bool PIGTrackerAudioProcessorEditor::keyPressed (const juce::KeyPress& key)
         undoRedo (key.getModifiers().isShiftDown());
         return true;
     }
+    // Start and stop on one key, like the Play button. No view uses it, Return would also press whatever
+    // button was clicked last, and the space bar is the DAW's. With Sync on the DAW does the playing.
+    if (key.getTextCharacter() == '\\' && ! key.getModifiers().isCommandDown() && ! key.getModifiers().isCtrlDown() && ! key.getModifiers().isAltDown())
+    {
+        if (proc.params.getRawParameterValue ("sync")->load() > 0.5f) return false;
+        const auto now = juce::Time::getMillisecondCounter();
+        const bool repeating = playKeyHeld && now - playKeyAt < 1000 && juce::KeyPress::isKeyCurrentlyDown (code);          // held down
+        playKeyHeld = true; playKeyAt = now;
+        if (! repeating)
+            if (auto* prm = proc.params.getParameter ("play")) prm->setValueNotifyingHost (prm->getValue() > 0.5f ? 0.0f : 1.0f);
+        return true;
+    }
     if (code == juce::KeyPress::F5Key) { proc.playSongFromTop(); return true; }
     if (code == juce::KeyPress::F6Key) { proc.playPatternFrom (0); return true; }
     if (code == juce::KeyPress::F7Key) { proc.playFromRow (here); return true; }
@@ -504,6 +516,7 @@ void PIGTrackerAudioProcessorEditor::updatePageLabel()
 
 void PIGTrackerAudioProcessorEditor::timerCallback()
 {
+    if (playKeyHeld && ! juce::KeyPress::isKeyCurrentlyDown ('\\')) playKeyHeld = false;
     const bool sync = syncButton.getToggleState();
     playButton.setEnabled (! sync);
     bpmSlider.setEnabled (! sync);

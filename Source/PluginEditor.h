@@ -56,6 +56,8 @@ public:
 private:
     PIGTrackerAudioProcessor& proc;
     juce::LookAndFeel_V4 lnf;
+    bool playKeyHeld = false;          // the backslash key
+    juce::uint32 playKeyAt = 0;
 
     juce::TextButton playButton { "Play" };
     juce::ToggleButton syncButton { "Sync to host" };

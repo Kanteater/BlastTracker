@@ -469,6 +469,36 @@ int main()
             ed->keyPressed (juce::KeyPress (juce::KeyPress::F8Key));
             check (stopped && d.params.getRawParameterValue ("play")->load() < 0.5f, "F8 stops; F8 again stays stopped");
         }
+        // Backslash: start and stop, from every view; only with Sync off, and not together with Cmd.
+        {
+            auto play = [&] { return d.params.getRawParameterValue ("play")->load() > 0.5f; };
+            auto sync = [&] (float v) { d.params.getParameter ("sync")->setValueNotifyingHost (v); };
+            std::function<juce::Component* (juce::Component&, int)> view = [&] (juce::Component& c, int which) -> juce::Component*
+            {
+                for (auto* k : c.getChildren())
+                {
+                    if ((which == 1 && dynamic_cast<TrackerView*> (k) != nullptr) || (which == 2 && dynamic_cast<PianoRollView*> (k) != nullptr)) return k;
+                    if (auto* f = view (*k, which)) return f;
+                }
+                return nullptr;
+            };
+            const juce::KeyPress slash ('\\', {}, '\\'); bool toggles = true, left = true, quiet = true;
+            for (int v = 0; v < 3; ++v)
+            {
+                d.viewMode = v; sync (0); d.params.getParameter ("play")->setValueNotifyingHost (0);
+                std::unique_ptr<juce::AudioProcessorEditor> ed (d.createEditor());
+                const auto before = d.pattern();
+                if (auto* w = view (*ed, v))          // the view sees it first, whichever column the cursor is in
+                    for (int i = 0; i < 9; ++i) { left = left && ! w->keyPressed (slash); if (v == 1) w->keyPressed (juce::KeyPress (juce::KeyPress::rightKey)); }
+                else left = left && v == 0;
+                left = left && d.pattern() == before;
+                ed->keyPressed (slash); toggles = toggles && play(); ed->keyPressed (slash); toggles = toggles && ! play();
+                quiet = quiet && ! ed->keyPressed (juce::KeyPress ('\\', juce::ModifierKeys::commandModifier, '\\')) && ! play();
+                sync (1); quiet = quiet && ! ed->keyPressed (slash) && ! play(); sync (0);
+            }
+            check (toggles, "backslash starts and stops, from all three views"); check (left, "no view uses backslash for anything else"); check (quiet, "it leaves Cmd and a synced plugin alone");
+            d.viewMode = 0;
+        }
         snapshot (0, "pig_editor.png");
         snapshot (1, "pig_tracker.png");
         if (const auto f = pt::drumfile::all (pt::drumfile::folder()); ! f.isEmpty())
