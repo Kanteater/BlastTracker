@@ -120,3 +120,12 @@ Equal hits, all hats: bands independent, about 1 dB, the fade 5-10 %.
 - The openings are names in the files, not measured gaps; "half" on one kit isn't "half" on another.
 - Rusty and Unruly include room sound, so their long fades may be partly the room.
 - Not answered: why the top band of open hats differs so much between kits, and whether a closed hat made from fresh noise sounds right. That needs listening.
+
+## First hats from scratch (24 December 2026, evening; not judged by the user yet)
+Page: `research/listen/First hats.html`. Scripts: `hats_prep.py`, `bank.py` (finds the notes), `hats_open.py` (plays them), `hats_closed.py`, `hats_page.py`.
+- **An open hat is a fixed set of notes.** About 540 notes taken from one Rusty hit, sizes and phases measured again, explain 83-96 % of *another* hit at 150-400 ms, and 50-87 % at 0.4-1.2 s. Hiss with the same colour and fade: about 0. Unruly 61-85 % at 150-400 ms above 700 Hz. The echo-free one much less (21-46 %): its pedal was held by a foot, so every hit is a slightly different hat. The echo-free "semi" and all closed hats act like hiss.
+- **How:** strips 120 Hz wide, subspace method (ESPRIT) for pitch and fade, least squares for size and phase. 6 s per hat on one core. At most 12 notes a strip gives 830-920.
+- **From hit to hit** each note's level changes by several dB by itself. Phases must stay nearly in step (0.25 of a half turn): shuffled ones put new hits 2.5 dB off instead of 1.8. Real phases differ mostly because the strike lands a moment earlier or later.
+- Off by band and moment over 700 Hz, new equal hits against the average real one: 1.8 / 1.7 / 2.0 dB (Rusty / Unruly / echo-free); a real hit 1.2 / 1.8 / 2.9. Soft hits 1.7 / 3.2 / 3.2, the recording turned down 1.7 / 3.4 / 2.6, a real one 1.1 / 3.1 / 2.0. Those numbers come from tuning two settings on these same hats, so they flatter.
+- **Closed hats** need nothing new: `fit.py` as it is, 62-92 tones, 1.0-1.4 dB off. The behaviour is the average of the same three kits, so that isn't a blind test either.
+- Not done: playing 900 notes in the plugin (cost not measured), an opening control, closing an open hat, cymbals.
