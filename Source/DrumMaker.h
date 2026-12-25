@@ -57,6 +57,7 @@ public:
         {
             j.sample = j.folder.getChildFile ("sample" + sample.file.getFileExtension());
             if (! sample.file.copyFileTo (j.sample)) return "Couldn't copy " + sample.file.getFileName();
+            j.number = sample.number;
         }
         else
         {
@@ -107,7 +108,7 @@ private:
     struct Job
     {
         int lane = 0; juce::uint32 ticket = 0;
-        juce::String kind, name; int strength = 80;
+        juce::String kind, name; int strength = 80, number = 0;      // number: which sample of a tracker file
         juce::File folder, sample;
         bool started = false, cancelled = false;
     };
@@ -159,7 +160,7 @@ private:
         const auto drums = drumfile::folder();
         if (! drums.createDirectory()) return "Couldn't make the folder " + drums.getFullPathName();
 
-        const juce::StringArray args { python().getFullPathName(), lab().getChildFile ("make.py").getFullPathName(), job.sample.getFullPathName(), job.kind,
+        const juce::StringArray args { python().getFullPathName(), lab().getChildFile ("make.py").getFullPathName(), job.sample.getFullPathName() + (job.number > 0 ? ":" + juce::String (job.number) : juce::String()), job.kind,
                                        juce::String (job.strength), job.name, drums.getFullPathName(), job.folder.getFullPathName() };
         juce::ChildProcess p;
         if (! p.start (args, 0)) return "Couldn't start the drum maker";

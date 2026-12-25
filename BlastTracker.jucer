@@ -27,6 +27,9 @@
       <FILE id="PtSrcE" name="DrumKnobs.h" compile="0" resource="0" file="Source/DrumKnobs.h"/>
       <FILE id="PtSrcF" name="DrumPanel.h" compile="0" resource="0" file="Source/DrumPanel.h"/>
       <FILE id="DrMk01" name="DrumMaker.h" compile="0" resource="0" file="Source/DrumMaker.h"/>
+      <FILE id="Hist01" name="History.h" compile="0" resource="0" file="Source/History.h"/>
+      <FILE id="PRol01" name="PianoRollView.h" compile="0" resource="0" file="Source/PianoRollView.h"/>
+      <FILE id="ItFl01" name="ItFile.h" compile="0" resource="0" file="Source/ItFile.h"/>
     </GROUP>
   </MAINGROUP>
   <MODULES>

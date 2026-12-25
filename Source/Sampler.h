@@ -18,6 +18,7 @@ struct SampleData
     juce::String name;
     juce::File file;                   // empty = built-in sound
     int builtIn = -1;                  // which built-in sound, or -1
+    int number = 0;                    // which sample of a tracker file (from 1), or 0
 };
 
 struct Lane

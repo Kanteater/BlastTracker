@@ -2,7 +2,10 @@
 
 // Impulse Tracker-style view of the same pattern the step view edits.
 // Rows go down, one channel per lane, each cell "C-5 01 64 SD3":
-// note, instrument, volume column, effect. Keys follow Schism/IT:
+// note, instrument, volume column, effect. If the pattern has notes off the grid, one more
+// column says how far they are from their row in percent: +33 = late, -06 = early. A small
+// number after the note says how many notes share the cell; double-click it to see them all.
+// Keys follow Schism/IT:
 //   piano keys Z S X D C ... / Q 2 W 3 E ...  enter a note (octave: / and *)
 //   1 = note cut (^^^)   ` = note off (===)   . = clear the field
 //   Ins / Del (or Cmd+I / Cmd+Backspace) = insert / delete a row in this channel
@@ -23,6 +26,7 @@ public:
 
     bool follow = true;
     std::function<void()> onSettingsChanged;   // octave changed from the keyboard
+    std::function<void (int, int)> onManyNotes;   // double click on a cell with more than one note: row, lane
 
     int getCursorRow() const { return cursorRow; }
     int getCursorLane() const { return cursorLane; }
@@ -42,7 +46,7 @@ public:
         // Channel headers in the lane colours.
         for (int l = 0; l < lanes; ++l)
         {
-            auto r = juce::Rectangle<float> (chanX (l), 0.0f, 13.0f * cw, (float) headerH).reduced (0.0f, 2.0f);
+            auto r = juce::Rectangle<float> (chanX (l), 0.0f, (chars - 1.0f) * cw, (float) headerH).reduced (0.0f, 2.0f);
             g.setColour (proc.lane (l).colour);
             g.fillRect (r);
             g.setColour (juce::Colours::black);
@@ -77,11 +81,11 @@ public:
                 for (int l = 1; l < lanes; l += 2)
                 {
                     g.setColour (juce::Colours::white.withAlpha (0.065f));
-                    g.fillRect (juce::Rectangle<float> (chanX (l) - 0.5f * cw, y, 14.0f * cw, (float) rowH));
+                    g.fillRect (juce::Rectangle<float> (chanX (l) - 0.5f * cw, y, chars * cw, (float) rowH));
                 }
 
             for (int l = 0; l < lanes; ++l)
-                drawCell (g, pat.at (row, l), l, chanX (l), y, row == cursorRow && l == cursorLane);
+                drawCell (g, pat.at (row, l), l, chanX (l), y, row == cursorRow && l == cursorLane, pat.notesAt (row, l));
         }
 
         // Thin dividers in the gap between channels (and after the row numbers).
@@ -222,12 +226,19 @@ public:
         for (int l = 0; l < proc.numLanes(); ++l)
         {
             const float x0 = chanX (l);
-            if (e.position.x >= x0 && e.position.x < x0 + 14.0f * cw)
+            if (e.position.x >= x0 && e.position.x < x0 + chars * cw)
             {
                 const int ch = (int) ((e.position.x - x0) / cw);
                 static const int posOfChar[] = { 0, 0, 0, 1, 1, 2, 3, 3, 4, 5, 5, 6, 7, 7 };
                 cursorLane = l;
                 cursorPos = posOfChar[juce::jlimit (0, 13, ch)];
+                if (e.getNumberOfClicks() > 1 && ch <= 3 && proc.pattern().notesAt (row, l) > 1 && onManyNotes)
+                {
+                    cursorRow = row;
+                    changed();
+                    onManyNotes (row, l);
+                    return;
+                }
                 break;
             }
         }
@@ -265,18 +276,19 @@ private:
 
     juce::Font font { juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 14.0f, juce::Font::plain) };
     float cw = 8.0f;
+    float chars = 14.0f;                                // width of a channel, in characters: 18 with the percent column
     int rowH = 18, headerH = 22;
 
     void layout()
     {
-        const int totalChars = 4 + 14 * proc.numLanes();
-        cw = juce::jlimit (5.0f, 10.0f, (float) getWidth() / (float) totalChars);
+        chars = proc.pattern().offGrid() ? 18.0f : 14.0f;
+        cw = juce::jlimit (5.0f, 10.0f, (float) getWidth() / (4.0f + chars * (float) proc.numLanes()));
         font = juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), cw * 1.62f, juce::Font::plain));
         rowH = (int) std::ceil (cw * 1.62f + 4.0f);
         headerH = rowH + 4;
     }
 
-    float chanX (int lane) const { return (4.0f + 14.0f * lane) * cw; }
+    float chanX (int lane) const { return (4.0f + chars * (float) lane) * cw; }
     int visibleRows() const      { return juce::jmax (1, (getHeight() - headerH) / rowH); }
 
     int playingRowHere() const
@@ -310,7 +322,7 @@ private:
         return juce::String (names[n % 12]) + juce::String (n / 12);
     }
 
-    void drawCell (juce::Graphics& g, const pt::Cell& c, int lane, float x, float y, bool hasCursor)
+    void drawCell (juce::Graphics& g, const pt::Cell& c, int lane, float x, float y, bool hasCursor, int notes)
     {
         namespace C = pt::colours;
         const juce::Colour empty (0xff4a443e);
@@ -329,6 +341,21 @@ private:
         field (10, 3, c.effect == 0 ? "..." : juce::String::charToString ((juce::juce_wchar) ('A' + c.effect - 1))
                                                    + juce::String::toHexString (c.param).paddedLeft ('0', 2).toUpperCase(),
                C::accent, c.effect == 0);
+        if (chars > 14.0f)
+        {
+            const int pc = c.percent();
+            const bool on = ! c.hasNote() || c.nudge == 0.0f;
+            field (14, 3, on ? juce::String ("...") : (c.nudge < 0 ? "-" : "+") + juce::String (juce::jmin (99, std::abs (pc))).paddedLeft ('0', 2),
+                   juce::Colours::white.withAlpha (0.85f), on);
+        }
+        if (notes > 1)
+        {
+            const juce::Rectangle<float> r (x + 3 * cw, y + 1.5f, cw, (float) rowH - 3.0f);
+            g.setColour (juce::Colours::white);
+            g.fillRect (r);
+            g.setColour (juce::Colours::black);
+            g.drawText (notes > 9 ? juce::String ("+") : juce::String (notes), r, juce::Justification::centred, false);
+        }
 
         if (hasCursor)
         {

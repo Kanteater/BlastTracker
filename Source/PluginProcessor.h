@@ -5,6 +5,7 @@
 #include <functional>
 #include <optional>
 #include "Pattern.h"
+#include "History.h"
 #include "Sampler.h"
 #include "DrumKnobs.h"
 #include "DrumMaker.h"
@@ -59,6 +60,18 @@ public:
     void deleteOrder (int orderIndex);
 
     void editCell (int row, int lane, const std::function<void (pt::Cell&)>& fn);
+    // Any other change to the edit pattern, as one step to undo. fn gets a copy, which then takes the pattern's place.
+    void changePattern (const std::function<void (pt::Pattern&)>& fn);
+
+    // Undo and redo: notes, pattern length and grid, new patterns, the order list. Not the knobs, those belong to the host.
+    // Everything between beginGesture and endGesture (one drag of the mouse) is one step.
+    bool undo();
+    bool redo();
+    bool canUndo() const { return history.canUndo(); }
+    bool canRedo() const { return history.canRedo(); }
+    void beginGesture() { history.beginGesture(); }
+    void endGesture()   { history.endGesture(); }
+
     void insertRow (int row, int lane);
     void deleteRow (int row, int lane);
     void setRowsPerBeat (int rpb);
@@ -75,6 +88,10 @@ public:
     void stopPlayback();
 
     bool loadLaneSample (int lane, const juce::File& file);   // false if it couldn't be read
+    // Tracker files (.it): the samples in one, and loading one of them. It plays at the speed the song plays it at most.
+    struct TrackerSample { int number = 0; juce::String name; double rate = 0, seconds = 0; int hits = 0; juce::String problem; };
+    static std::vector<TrackerSample> trackerSamples (const juce::File& file, juce::String& error);
+    bool loadLaneTrackerSample (int lane, const juce::File& file, int number);
     void useBuiltInSound (int lane, int sound);
     juce::String loadKitFolder (const juce::File& folder);   // returns a short report
 
@@ -98,15 +115,19 @@ public:
 
     // Editor settings saved with the project.
     int barsVisible = 4;   // step view zoom
-    int viewMode = 0;      // 0 = step view, 1 = tracker view
+    int viewMode = 0;      // 0 = step view, 1 = tracker view, 2 = piano roll
     int octave = 5;        // tracker note entry octave (5: Z = C-5 = the sample's own pitch)
     int editStep = 1;      // rows the tracker cursor moves after entering something
     int selectedLane = 0;  // the lane the drum panel shows
     bool panelOpen = true, panelMore = false;
+    bool rollPitch = false; // piano roll: false = one row per lane, true = a keyboard for the selected lane
+    bool rollSnap = true;   // piano roll: notes snap to the grid
+    int rollBars = 2;       // piano roll: bars across the window
     int trackerColumns = 3; // channel separation in the tracker: 0 none, 1 dividers, 2 stripes, 3 both
 
     // Shown by the editor.
     std::atomic<int>    playRow     { -1 };    // current row, -1 when stopped
+    std::atomic<double> playTime    { -1.0 };  // the same as an exact place in rows, -1 when stopped
     std::atomic<int>    playOrder   { -1 };    // current order-list entry (song mode), else -1
     std::atomic<int>    playPattern { -1 };    // pattern playing now, -1 when stopped
     std::atomic<double> shownBpm    { 120.0 }; // host or own tempo
@@ -115,12 +136,14 @@ public:
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     void makeDefaultSong();
+    void showSong (pt::Song&& s, int pattern);   // after undo and redo
     void setLaneSample (int lane, std::unique_ptr<pt::SampleData> s);
     std::unique_ptr<pt::SampleData> readSample (const juce::File& file);
+    static std::unique_ptr<pt::SampleData> readTrackerSample (const juce::File& file, int number);
 
     struct Segment { const pt::Pattern* pattern; int patternIndex; int orderIndex; double start, end; };
     bool locate (double beat, bool songMode, Segment& seg) const;
-    void scheduleTicks (double startBeat, double bpm, int numSamples, double sr, bool songMode);
+    void scheduleNotes (double startBeat, double bpm, int numSamples, double sr, bool songMode);
     void addTrigger (int offset, int lane, const pt::TickEvent& ev, uint64_t place);
     void setLaneDrum (int lane, std::unique_ptr<pt::DrumData> d, bool useItsSettings);
     void playTrigger (const pt::Trigger& t);
@@ -128,6 +151,7 @@ private:
     juce::SpinLock lock;   // guards songData, editPattern and lane samples between editor and audio
     pt::Song songData;
     int editPattern = 0;
+    pt::History history;   // message thread only
     std::array<pt::Lane, pt::kMaxLanes> lanes;
     int numActiveLanes = pt::kDefaultLanes;
     pt::Sampler sampler;
@@ -146,7 +170,7 @@ private:
     std::atomic<double> pendingStartBeat { -1.0 };   // set by the transport keys
     void startFreeAt (double beat, bool songMode);
     double lastEndBeat = -1.0e9;
-    double lastTickBeat = -1.0e9;
+    double lastWindowEnd = -1.0e9;   // everything before this beat has been played
 
     static constexpr int kMaxTriggers = 1024;
     std::array<pt::Trigger, kMaxTriggers> triggers {};

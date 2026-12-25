@@ -1,4 +1,5 @@
 #include "PluginProcessor.h"
+#include "ItFile.h"
 #include "PluginEditor.h"
 #include "BuiltInKit.h"
 #include "Colours.h"
@@ -128,6 +129,7 @@ void PIGTrackerAudioProcessor::makeDefaultSong()
     }
     hit (62, 1, 30); hit (63, 1, 42);
     songData = std::move (s);
+    history.reset (songData, editPattern);
 }
 
 //==============================================================================
@@ -135,7 +137,7 @@ void PIGTrackerAudioProcessor::prepareToPlay (double sampleRate, int)
 {
     sampler.prepare (sampleRate);
     drums.prepare (sampleRate);
-    lastTickBeat = -1.0e9;
+    lastWindowEnd = -1.0e9;
     lastEndBeat = -1.0e9;
 }
 
@@ -197,53 +199,59 @@ void PIGTrackerAudioProcessor::addTrigger (int offset, int l, const pt::TickEven
     triggers[(size_t) numTriggers++] = t;
 }
 
-void PIGTrackerAudioProcessor::scheduleTicks (double startBeat, double bpm, int numSamples, double sr, bool songMode)
+void PIGTrackerAudioProcessor::scheduleNotes (double startBeat, double bpm, int numSamples, double sr, bool songMode)
 {
     const int speed = juce::jmax (1, songData.speed);
     const double beatsPerSample = bpm / 60.0 / sr;
 
-    // Each tick plays on the sample frame nearest to it. Blocks normally join up
-    // exactly; tiny rounding gaps must not double or drop a tick.
-    const double winStart = startBeat - 0.5 * beatsPerSample;
+    // Each note plays on the sample frame nearest to it. Blocks normally join up exactly;
+    // a block that carries on from the last one starts looking where that one stopped, so
+    // tiny rounding gaps can't double or drop a note.
+    const bool joined = std::abs (startBeat - lastEndBeat) <= 1.0e-3;
+    const double winStart = joined ? lastWindowEnd : startBeat - 0.5 * beatsPerSample;
     const double winEnd   = startBeat + (numSamples - 0.5) * beatsPerSample;
-    if (std::abs (startBeat - lastEndBeat) > 1.0e-3) lastTickBeat = -1.0e9;
 
     double b = juce::jmax (winStart, 0.0);   // nothing plays in pre-roll before the song start
+    bool fromTop = false;                    // this stretch starts at the top of its pattern
     Segment seg {};
     while (b < winEnd && locate (b, songMode, seg))
     {
         const auto& p = *seg.pattern;
-        const double ticksPerBeat = (double) p.rowsPerBeat * speed;
-        for (auto k = (juce::int64) std::ceil ((b - seg.start) * ticksPerBeat - 1.0e-7);; ++k)
-        {
-            const double tb = seg.start + (double) k / ticksPerBeat;
-            if (tb >= seg.end - 1.0e-9 || tb >= winEnd) break;
-            if (tb < 0.0 || tb <= lastTickBeat + 1.0e-9) continue;
+        const double from = fromTop ? -1.0e9 : b;
+        const double t0 = fromTop ? 0.0 : (b - seg.start) * p.rowsPerBeat, t1 = (juce::jmin (seg.end, winEnd) - seg.start) * p.rowsPerBeat;
+        // Its place: which time around, where in the order list, which pattern, which tick.
+        const auto round = (uint64_t) std::llround (std::floor (seg.start / (songMode ? songData.lengthInBeats() : p.lengthInBeats()) + 1.0e-6));
+        const uint64_t place = pt::drum::Rng::mix ((round << 32) ^ ((uint64_t) (seg.orderIndex + 1) << 20) ^ (uint64_t) seg.patternIndex);
 
-            const int offset = juce::jlimit (0, numSamples - 1, (int) std::lround ((tb - startBeat) / beatsPerSample));
-            const int row  = juce::jlimit (0, p.rows - 1, (int) (k / speed));
-            const int tick = (int) (k % speed);
-            // Its place: which time around, where in the order list, which pattern, which tick.
-            const auto round = (uint64_t) std::llround (std::floor (seg.start / (songMode ? songData.lengthInBeats() : p.lengthInBeats()) + 1.0e-6));
-            const uint64_t place = pt::drum::Rng::mix ((round << 32) ^ ((uint64_t) (seg.orderIndex + 1) << 20) ^ (uint64_t) seg.patternIndex) + (uint64_t) k;
+        // A row's notes lie at most half a row before it and two rows after it.
+        const int first = juce::jmax (0, (int) std::floor (t0) - 2), last = juce::jmin (p.rows - 1, (int) std::floor (t1) + 1);
+        for (int row = first; row <= last; ++row)
             for (int l = 0; l < numActiveLanes; ++l)
-                addTrigger (offset, l, pt::eventAt (p, row, l, tick, speed), place);
-            lastTickBeat = tb;
-        }
-        if (seg.end <= b) break;
-        b = seg.end;
+                pt::eventsOfRow (p, row, l, speed, t0 - 1.0e-6, t1 + 1.0e-6, [&] (double time, const pt::TickEvent& ev, int tick, int extra)
+                {
+                    const double beat = seg.start + time / p.rowsPerBeat;
+                    if (beat < from || beat >= winEnd || beat >= seg.end - 1.0e-9) return;
+                    const int offset = juce::jlimit (0, numSamples - 1, (int) std::lround ((beat - startBeat) / beatsPerSample));
+                    addTrigger (offset, l, ev, place + (uint64_t) (row * speed + tick) + ((uint64_t) extra << 40));
+                });
+        const double end = seg.end;
+        b = end + 1.0e-9;
+        fromTop = true;
+        if (end >= winEnd) break;
     }
+    lastWindowEnd = winEnd;
     lastEndBeat = startBeat + numSamples * beatsPerSample;
 
     if (startBeat >= 0.0 && locate (startBeat, songMode, seg))
     {
         playRow     = juce::jlimit (0, seg.pattern->rows - 1, (int) std::floor ((startBeat - seg.start) * seg.pattern->rowsPerBeat));
+        playTime    = juce::jlimit (0.0, (double) seg.pattern->rows, (startBeat - seg.start) * seg.pattern->rowsPerBeat);
         playOrder   = seg.orderIndex;
         playPattern = seg.patternIndex;
     }
     else
     {
-        playRow = -1; playOrder = -1; playPattern = -1;
+        playRow = -1; playTime = -1.0; playOrder = -1; playPattern = -1;
     }
 }
 
@@ -316,11 +324,11 @@ void PIGTrackerAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
     numPreviews = 0;
 
     if (running && bpm > 0.0)
-        scheduleTicks (startBeat, bpm, n, sr, pSongMode->load() > 0.5f);
+        scheduleNotes (startBeat, bpm, n, sr, pSongMode->load() > 0.5f);
     else
     {
-        playRow = -1; playOrder = -1; playPattern = -1;
-        lastTickBeat = -1.0e9;
+        playRow = -1; playTime = -1.0; playOrder = -1; playPattern = -1;
+        lastWindowEnd = -1.0e9;
         lastEndBeat = -1.0e9;
     }
 
@@ -385,34 +393,63 @@ void PIGTrackerAudioProcessor::playTrigger (const pt::Trigger& t)
 }
 
 //==============================================================================
+// Every change to a pattern goes through here: it is made on a copy, which then takes
+// the pattern's place, so the audio thread never waits for it.
+void PIGTrackerAudioProcessor::changePattern (const std::function<void (pt::Pattern&)>& fn)
+{
+    auto next = std::make_unique<pt::Pattern> (pattern());
+    fn (*next);
+    if (*next == pattern()) return;
+    {
+        const juce::SpinLock::ScopedLockType sl (lock);
+        std::swap (songData.patterns[(size_t) editPattern], *next);
+    }
+    requantSource.reset();
+    history.changed (songData, editPattern);
+}
+
 void PIGTrackerAudioProcessor::editCell (int row, int laneIndex, const std::function<void (pt::Cell&)>& fn)
 {
     if (row < 0 || row >= pt::kMaxRows || laneIndex < 0 || laneIndex >= pt::kMaxLanes) return;
-    {
-        const juce::SpinLock::ScopedLockType sl (lock);
-        fn (songData.patterns[(size_t) editPattern].at (row, laneIndex));
-    }
-    requantSource.reset();
+    changePattern ([&] (pt::Pattern& p) { fn (p.at (row, laneIndex)); p.tidy (row, laneIndex); });
 }
 
 void PIGTrackerAudioProcessor::insertRow (int row, int laneIndex)
 {
     if (row < 0 || laneIndex < 0 || laneIndex >= pt::kMaxLanes) return;
-    {
-        const juce::SpinLock::ScopedLockType sl (lock);
-        songData.patterns[(size_t) editPattern].insertRow (row, laneIndex);
-    }
-    requantSource.reset();
+    changePattern ([&] (pt::Pattern& p) { p.insertRow (row, laneIndex, songData.speed); });
 }
 
 void PIGTrackerAudioProcessor::deleteRow (int row, int laneIndex)
 {
     if (row < 0 || laneIndex < 0 || laneIndex >= pt::kMaxLanes) return;
+    changePattern ([&] (pt::Pattern& p) { p.deleteRow (row, laneIndex, songData.speed); });
+}
+
+void PIGTrackerAudioProcessor::showSong (pt::Song&& s, int patternIndex)
+{
     {
         const juce::SpinLock::ScopedLockType sl (lock);
-        songData.patterns[(size_t) editPattern].deleteRow (row, laneIndex);
+        std::swap (songData, s);
+        editPattern = songData.clampPattern (patternIndex);
     }
     requantSource.reset();
+}
+
+bool PIGTrackerAudioProcessor::undo()
+{
+    if (! history.canUndo()) return false;
+    const int show = history.undo();
+    showSong (history.song(), show);
+    return true;
+}
+
+bool PIGTrackerAudioProcessor::redo()
+{
+    if (! history.canRedo()) return false;
+    const int show = history.redo();
+    showSong (history.song(), show);
+    return true;
 }
 
 void PIGTrackerAudioProcessor::previewNote (int laneIndex, int note, int vol)
@@ -485,25 +522,23 @@ void PIGTrackerAudioProcessor::setRowsPerBeat (int rpb)
                                                  : pt::Pattern::requantized (*requantSource, rpb, songData.speed));
     np->beatsPerBar = cur.beatsPerBar;
 
-    const juce::SpinLock::ScopedLockType sl (lock);
-    songData.patterns[(size_t) editPattern] = *np;
+    auto source = std::move (requantSource);
+    changePattern ([&np] (pt::Pattern& p) { std::swap (p, *np); });
+    requantSource = std::move (source);
 }
 
 void PIGTrackerAudioProcessor::setBeatsPerBar (int bpb)
 {
     bpb = juce::jlimit (1, 32, bpb);
-    const juce::SpinLock::ScopedLockType sl (lock);
-    songData.patterns[(size_t) editPattern].beatsPerBar = bpb;
+    auto source = std::move (requantSource);
+    changePattern ([bpb] (pt::Pattern& p) { p.beatsPerBar = bpb; });
+    requantSource = std::move (source);
 }
 
 void PIGTrackerAudioProcessor::setPatternRows (int rows)
 {
     rows = juce::jlimit (1, pt::kMaxRows, rows);
-    {
-        const juce::SpinLock::ScopedLockType sl (lock);
-        songData.patterns[(size_t) editPattern].rows = rows;
-    }
-    requantSource.reset();
+    changePattern ([this, rows] (pt::Pattern& p) { p.rows = rows; p.tidyRows (songData.speed); });
 }
 
 //==============================================================================
@@ -530,26 +565,33 @@ int PIGTrackerAudioProcessor::newPattern()
         songData.patterns.push_back (p);
     }
     setEditPattern ((int) songData.patterns.size() - 1);
+    history.changed (songData, editPattern);
     return editPattern;
 }
 
 int PIGTrackerAudioProcessor::clonePattern()
 {
     if ((int) songData.patterns.size() >= pt::kMaxPatterns) return editPattern;
-    const pt::Pattern copy = pattern();
+    pt::Pattern copy = pattern();
     {
         const juce::SpinLock::ScopedLockType sl (lock);
-        songData.patterns.push_back (copy);
+        songData.patterns.push_back (std::move (copy));
     }
     setEditPattern ((int) songData.patterns.size() - 1);
+    history.changed (songData, editPattern);
     return editPattern;
 }
 
 void PIGTrackerAudioProcessor::setOrderPattern (int orderIndex, int patternIndex)
 {
-    const juce::SpinLock::ScopedLockType sl (lock);
-    if (orderIndex >= 0 && orderIndex < (int) songData.order.size())
-        songData.order[(size_t) orderIndex] = songData.clampPattern (patternIndex);
+    if (orderIndex < 0 || orderIndex >= (int) songData.order.size()) return;
+    patternIndex = songData.clampPattern (patternIndex);
+    if (songData.order[(size_t) orderIndex] == patternIndex) return;
+    {
+        const juce::SpinLock::ScopedLockType sl (lock);
+        songData.order[(size_t) orderIndex] = patternIndex;
+    }
+    history.changed (songData, -1);
 }
 
 void PIGTrackerAudioProcessor::insertOrder (int orderIndex)
@@ -559,8 +601,11 @@ void PIGTrackerAudioProcessor::insertOrder (int orderIndex)
     orderIndex = juce::jlimit (0, (int) order.size(), orderIndex);
     const int value = order.empty() ? editPattern : order[(size_t) juce::jmin (orderIndex, (int) order.size() - 1)];
     order.insert (order.begin() + orderIndex, value);
-    const juce::SpinLock::ScopedLockType sl (lock);
-    std::swap (songData.order, order);
+    {
+        const juce::SpinLock::ScopedLockType sl (lock);
+        std::swap (songData.order, order);
+    }
+    history.changed (songData, -1);
 }
 
 void PIGTrackerAudioProcessor::deleteOrder (int orderIndex)
@@ -568,8 +613,11 @@ void PIGTrackerAudioProcessor::deleteOrder (int orderIndex)
     auto order = songData.order;
     if (order.size() <= 1 || orderIndex < 0 || orderIndex >= (int) order.size()) return;
     order.erase (order.begin() + orderIndex);
-    const juce::SpinLock::ScopedLockType sl (lock);
-    std::swap (songData.order, order);
+    {
+        const juce::SpinLock::ScopedLockType sl (lock);
+        std::swap (songData.order, order);
+    }
+    history.changed (songData, -1);
 }
 
 //==============================================================================
@@ -587,6 +635,74 @@ std::unique_ptr<pt::SampleData> PIGTrackerAudioProcessor::readSample (const juce
     s->name = file.getFileNameWithoutExtension();
     s->file = file;
     return s;
+}
+
+namespace
+{
+    pt::it::Result readTrackerFile (const juce::File& file)
+    {
+        pt::it::Result r;
+        juce::MemoryBlock mb;
+        if (file.getSize() > 256 * 1024 * 1024) r.error = "This file is too big for a tracker file";
+        else if (! file.loadFileAsData (mb))    r.error = "Couldn't read " + file.getFileName().toStdString();
+        else r = pt::it::read (static_cast<const uint8_t*> (mb.getData()), mb.getSize());
+        return r;
+    }
+    juce::String nameOf (const pt::it::Sample& s, int number)
+    {
+        const auto n = juce::String::fromUTF8 (s.name.c_str()).trim(), f = juce::String::fromUTF8 (s.fileName.c_str()).trim();
+        return n.isNotEmpty() ? n : f.isNotEmpty() ? f : "Sample " + juce::String (number);
+    }
+}
+
+std::vector<PIGTrackerAudioProcessor::TrackerSample> PIGTrackerAudioProcessor::trackerSamples (const juce::File& file, juce::String& error)
+{
+    std::vector<TrackerSample> v;
+    const auto r = readTrackerFile (file);
+    error = juce::String::fromUTF8 (r.error.c_str());
+    if (! r.ok()) return v;
+    const auto use = pt::it::usage (r.song);
+    for (size_t i = 0; i < r.song.samples.size(); ++i)
+    {
+        const auto& s = r.song.samples[i];
+        if (! s.hasAudio() && s.problem.empty()) continue;        // an empty slot, often just a line of the song's message
+        const double rate = i < use.size() ? use[i].rate : (double) s.rate;
+        v.push_back ({ (int) i + 1, nameOf (s, (int) i + 1), rate, rate > 0 ? s.frames() / rate : 0.0, i < use.size() ? use[i].hits : 0,
+                       s.hasAudio() ? juce::String() : juce::String::fromUTF8 (s.problem.c_str()) });
+    }
+    if (v.empty()) error = "There are no samples in " + file.getFileName();
+    return v;
+}
+
+std::unique_ptr<pt::SampleData> PIGTrackerAudioProcessor::readTrackerSample (const juce::File& file, int number)
+{
+    const auto r = readTrackerFile (file);
+    if (! r.ok() || number < 1 || number > (int) r.song.samples.size()) return nullptr;
+    const auto& x = r.song.samples[(size_t) number - 1];
+    if (! x.hasAudio()) return nullptr;
+    const auto use = pt::it::usage (r.song);
+    const double rate = use[(size_t) number - 1].rate;
+    if (! (rate > 0)) return nullptr;
+
+    const int ch = juce::jlimit (1, 2, (int) x.audio.size()), len = (int) juce::jmin ((double) x.frames(), rate * 30.0);
+    if (len < 1) return nullptr;
+    auto s = std::make_unique<pt::SampleData>();
+    s->buffer.setSize (ch, len);
+    for (int c = 0; c < ch; ++c) s->buffer.copyFrom (c, 0, x.audio[(size_t) c].data(), len);
+    s->sampleRate = rate;
+    s->name = nameOf (x, number);
+    s->file = file;
+    s->number = number;
+    return s;
+}
+
+bool PIGTrackerAudioProcessor::loadLaneTrackerSample (int laneIndex, const juce::File& file, int number)
+{
+    if (laneIndex < 0 || laneIndex >= pt::kMaxLanes) return false;
+    auto s = readTrackerSample (file, number);
+    if (s == nullptr) return false;
+    setLaneSample (laneIndex, std::move (s));
+    return true;
 }
 
 void PIGTrackerAudioProcessor::setLaneSample (int laneIndex, std::unique_ptr<pt::SampleData> s)
@@ -781,6 +897,9 @@ void PIGTrackerAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
     root.setProperty ("version", 1, nullptr);
     root.setProperty ("barsVisible", barsVisible, nullptr);
     root.setProperty ("viewMode", viewMode, nullptr);
+    root.setProperty ("rollPitch", rollPitch, nullptr);
+    root.setProperty ("rollSnap", rollSnap, nullptr);
+    root.setProperty ("rollBars", rollBars, nullptr);
     root.setProperty ("octave", octave, nullptr);
     root.setProperty ("editStep", editStep, nullptr);
     root.setProperty ("trackerColumns", trackerColumns, nullptr);
@@ -805,6 +924,7 @@ void PIGTrackerAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
         {
             t.setProperty ("file", ln.sample->file.getFullPathName(), nullptr);
             t.setProperty ("builtIn", ln.sample->builtIn, nullptr);
+            if (ln.sample->number > 0) t.setProperty ("sampleNumber", ln.sample->number, nullptr);
         }
         if (ln.drum != nullptr)          // the whole drum goes into the project, so it doesn't need the file
         {
@@ -827,7 +947,10 @@ void PIGTrackerAudioProcessor::setStateInformation (const void* data, int sizeIn
     auto root = juce::ValueTree::fromXml (*xml);
     if (! root.hasType ("PIGTrackerState")) return;
     barsVisible = juce::jlimit (1, 16, (int) root.getProperty ("barsVisible", 4));
-    viewMode    = juce::jlimit (0, 1, (int) root.getProperty ("viewMode", 0));
+    viewMode    = juce::jlimit (0, 2, (int) root.getProperty ("viewMode", 0));
+    rollPitch   = root.getProperty ("rollPitch", false);
+    rollSnap    = root.getProperty ("rollSnap", true);
+    rollBars    = juce::jlimit (1, 16, (int) root.getProperty ("rollBars", 2));
     octave      = juce::jlimit (0, 9, (int) root.getProperty ("octave", 5));
     editStep    = juce::jlimit (0, 16, (int) root.getProperty ("editStep", 1));
     trackerColumns = juce::jlimit (0, 3, (int) root.getProperty ("trackerColumns", 3));
@@ -848,6 +971,7 @@ void PIGTrackerAudioProcessor::setStateInformation (const void* data, int sizeIn
             editPattern = songData.clampPattern ((int) root.getProperty ("editPattern", 0));
         }
         requantSource.reset();
+        history.reset (songData, editPattern);
     }
 
     if (auto lt = root.getChildWithName ("Lanes"); lt.isValid())
@@ -867,11 +991,13 @@ void PIGTrackerAudioProcessor::setStateInformation (const void* data, int sizeIn
             if (path.isNotEmpty())
             {
                 const juce::File f (path);
-                if (! loadLaneSample (l, f))
+                const int number = t.getProperty ("sampleNumber", 0);
+                if (! (number > 0 ? loadLaneTrackerSample (l, f, number) : loadLaneSample (l, f)))
                 {
                     // Keep the path so the sample comes back if the file reappears.
                     auto s = makeBuiltIn (l % pt::kit::kNumSounds);
                     s->file = f;
+                    s->number = number;
                     s->builtIn = -1;
                     s->name = "missing: " + f.getFileNameWithoutExtension();
                     setLaneSample (l, std::move (s));
