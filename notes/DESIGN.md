@@ -10,10 +10,10 @@ impossible sounds (see bot2's playbook). The full .it tracker will be
 BlastTracker II (libopenmpt). All planned features, with where each one stands:
 `notes/FEATURES.md`.
 
-## Core idea: one pattern, two views
+## Core idea: one pattern, three views
 
-- There is one pattern model, shown two ways: a **step sequencer** (Phase 1) and
-  an **Impulse Tracker-style tracker view** (Phase 2).
+- There is one pattern model, shown three ways: a **step sequencer** (Phase 1), an
+  **Impulse Tracker-style tracker view** (Phase 2) and a **piano roll** (Source/PianoRollView.h).
 - **One step column = one tracker row.** So "rows per beat" directly sets the
   grid density: 4 = 16ths, 8 = 32nds, 3 or 6 = triplets.
 - The model is **.it-compatible from day one** so patterns map 1:1 to .it
@@ -31,6 +31,17 @@ BlastTracker II (libopenmpt). All planned features, with where each one stands:
 - Supported effects now: `SDx` note delay (x ticks), `Qxy` retrigger every y
   ticks with IT's volume-change table for x. 6 ticks per row ("speed") by
   default.
+- **Notes off the grid:** `Cell::nudge` is how far a note is from its row, in rows
+  (-0.06 = 6 % early). A note belongs to its nearest row; only the last row holds
+  notes up to a whole row late. More notes in the same cell go to `Pattern::extras`
+  (no effects); the cell itself always holds the one nearest to the row. Use
+  `events()`, `put()` and `remove()` to work with exact times. An `.it` export has
+  to round nudges to ticks.
+- A note's end is a note off in the same lane. There is no separate length.
+- **Undo** (Source/History.h): every edit goes through `changePattern()`, which edits a
+  copy and swaps it in. Up to 500 steps; patterns that didn't change are shared.
+  `beginGesture()`/`endGesture()` make one drag one step. Covers patterns, grid,
+  length and order list, not the knobs (those are the host's).
 - Song: list of patterns plus an **order list** (Phase 1 only plays the first
   order entry, looping).
 
@@ -43,16 +54,16 @@ BlastTracker II (libopenmpt). All planned features, with where each one stands:
 - Sync ON: position comes from the host PPQ every block (stateless, so loops
   and jumps just work), sample-accurate to the tick. Sync OFF: own BPM and
   play button, runs whenever the host processes audio.
-- Changing rows per beat re-quantizes: each hit keeps its musical time; the
-  nearest tick becomes row + `SDx` delay. Repeated changes are computed from
+- Changing rows per beat re-quantizes: each note keeps its exact time. One that
+  falls on a tick between rows becomes row + `SDx` delay, any other a nudge. Repeated changes are computed from
   the pattern as it was before the first change, so 4 → 3 → 4 is lossless
   (until you edit a cell).
 
 - Q on a row without a note continues retriggering the note above it, as
   long as every row in between also has Q (IT behaviour; the counter runs on
-  from the note). Re-quantizing a retriggered note snaps it to the nearest row
-  (its effect column can't also hold a delay), scales the retrigger rate to
-  stay the same in real time, and adds Q-only rows where it spills over.
+  from the note). Re-quantizing a retriggered note keeps its start
+  as a nudge (the whole roll moves with it), scales the retrigger rate to
+  stay the same in real time (to the nearest tick), and adds Q-only rows where it spills over.
 - Note cut `^^^` (254) fades the lane out in 3 ms, note off `===` (255) in
   50 ms. The note's pitch plays the sample faster/slower (C-5 = own pitch).
   The instrument column is stored for .it but each lane always plays its own
@@ -65,6 +76,13 @@ BlastTracker II (libopenmpt). All planned features, with where each one stands:
 - Test: `Tests/run_engine_test.sh` (after building "BlastTracker - Shared Code"
   Debug) drives the real processor with a fake host clock and an impulse
   sample and checks every hit lands on the exact sample frame.
+- A block that joins up with the last one starts looking for notes exactly where that one
+  stopped, so none is doubled or dropped. How a drum hit varies depends on its row and
+  tick, not on its nudge: fine timing never changes its sound.
+- More tests: `run_note_test.sh` (exact times, shared cells, undo, saving; tracker files as
+  arguments), `run_roll_test.sh` (piano roll by mouse and keys), `run_it_test.sh` (the .it
+  reader), and `run_same_sound.sh make|check <folder>`, which records random projects with one
+  version and proves that another plays them sample for sample the same.
 
 ## Colours (Source/Colours.h), shared by both views
 

@@ -28,10 +28,10 @@ sample both happen in the plugin.
 | Drop in one sample | One hit is enough. Drop it on a lane, press "Make a drum", and the computer builds a recipe that matches it in the background: about a minute for a short sound, up to five or so for a real snare or a long boom, more when the computer is busy | In the plugin |
 | "What kind of drum is this?" | You pick the behavior it borrows: kick (muffled), open kick, and two kinds of snare (the crack fades on soft hits, or it stays) | In the plugin |
 | "How hard was this hit?" | Where your sample sits in the velocity range, usually about 80%. The engine works out softer *and* harder hits from there | In the plugin |
-| Reads old samples | Spots flat, clipped tops by itself and sets the Clipping knob. The old sample rate is read too, but only in the lab, from the tracker file itself | In the plugin, except the old sample rate |
+| Reads old samples | Spots flat, clipped tops by itself and sets the Clipping knob. The old sample rate is read too, if the sample comes straight from a tracker file | In the plugin |
 | **Drum or sample** | Switch a lane between the finished drum and the sample it came from, to compare them | In the plugin |
 | **Long snares** | *Known limit, to come back to.* A snare is learned from its first 0.8 seconds only, so a long sound made as a snare (the explosion, say) loses its tail. Kicks don't have this: if they're still loud after 0.8 seconds (less than 30 dB down), they're learned from the whole sound, up to 5 seconds. Snares were kept short because the fitter lost a real snare's main note when it got 1.5 seconds. Likely fix: give snares the same check as kicks (`make()` in `research/recipe/make.py`), then test it on the explosion and on a snare with a long ring | Idea |
-| **Straight from a tracker file** | Drop an .it file on a lane and pick one of its samples | Idea |
+| **Straight from a tracker file** | Drop an .it file on a lane and pick one of its samples. It plays at the speed the song uses most, and a drum made from it gets the old sample rate on the Crunch knob | In the plugin |
 | More drum types | More kinds of snare first, then toms, hats and cymbals | Agreed for snares, Idea for the rest |
 | Save and load recipes | Drum files (`.blastdrum`) in `~/dev/BlastTracker Drums`: pick one per lane, drop one in, or save your own version with its knobs. A project keeps its own copy | In the plugin |
 
@@ -92,7 +92,8 @@ sample both happen in the plugin.
 
 ### In the plugin today
 
-- **Two views of one pattern:** a step sequencer and an Impulse Tracker-style view with Schism keys
+- **Three views of one pattern:** a step sequencer, an Impulse Tracker-style view with Schism keys, and a piano roll
+- Notes anywhere between the grid lines. Undo and redo for notes, grid, patterns and the order list (Cmd+Z, Cmd+Shift+Z)
 - 8 lanes with volume, pan and velocity sensitivity. Each plays a sample or a drum from the engine
 - A knob panel for the selected lane's drum, with buttons to hear a soft, medium and hard hit
 - Every drum knob can be automated from REAPER. A hit keeps the settings it was struck with
@@ -109,9 +110,7 @@ sample both happen in the plugin.
 
 | Feature | What it does | Status |
 |---|---|---|
-| **Piano roll** | A third view of the same pattern, with notes off the grid. The plan is below | Agreed |
-| **Undo and redo** | There's none today, in any view. Needed before the piano roll: fine-tuning is lots of small tries | Idea |
-| **Copy and paste** | None today either. Copied notes would keep their exact timing | Idea |
+| **Copy and paste** | None today, in any view. Copied notes would keep their exact timing | Idea |
 | **More than 8 lanes** | Patterns already have room for 16, but there's no button to add lanes | Idea |
 | **Take number** | A new performance of the same part, like recording another take | Idea |
 | **Fresh every time** | A switch for jamming: new variation on every play | Idea |
@@ -126,39 +125,23 @@ sample both happen in the plugin.
 
 ### The piano roll
 
-Useful here, and groundwork for BlastTracker II. Nothing is built yet.
+Built on 24 December 2026, not judged by you yet. Useful here, and groundwork for BlastTracker II.
 
-**Decided**
-
-- **Two layouts, with a switch.** *Drums*: one row per lane. *Pitch*: a keyboard on the left, for one lane at a time.
-- **A note rings out unless you give it an end.** The two look different at any zoom:
-  - Ring-out: one short block with a round right end and three dots inside. The dots go when there's no room for them.
-    No tail to show how long the drum really rings.
-  - Set length: a bar with a square end and a dark line at its right edge.
-- **Notes can sit off the grid.** The tracker and step views show how far off, in percent of a step.
-- **Two notes in one tracker cell: the cell gets a mark** ("2 notes"). To try out first. Both always play.
-- **How it will be used:** quick mockups in the tracker, then fine-tuning in the piano roll.
-
-**Suggested, not decided**
-
-- Count the percentage from the nearest line, early or late: a snare just ahead of the beat reads `-6` on its own row, not
-  `94` on the row before. The tracker gets a small extra column for it, and a step's block sits slightly left or right.
-- Keep the exact time underneath and round only what's shown, so nothing drifts between views.
-- A marked cell shows its first note. Double-clicking the mark opens the piano roll at that spot. A finer grid shows both.
-- Going back to the tracker must not undo the fine-tuning: it only changes the note it shows, and typing over a note keeps
-  its timing and volume (it already keeps volume and delay today). Clearing a marked cell removes the first note only, and
-  the second one then shows.
+- **How it's used:** quick mockups in the tracker, then fine-tuning here.
+- **Two layouts.** *Drums*: one row per lane. *Pitch*: a keyboard for one lane, the others faint behind. Double-click a lane's
+  name in Drums to open it in Pitch.
+- **A note rings out unless you give it an end.** Ring-out: one short block with a round end and three dots (no dots when
+  there's no room, and no tail). Set length: a square bar with a line at its end. Drag the right edge to set an end,
+  double-click to let it ring again. The end is a note off (`===`) in the tracker, and can't go past the lane's next hit.
+- **Mouse:** click = new note, drag = move, right-click = delete, Cmd-drag = select, Shift-click = add to the selection.
+  Alt while dragging turns Snap around.
+- **Keys:** arrows move by a row, Alt+arrows by 1 %, Up and Down change the pitch in Pitch, Q puts notes back on the grid.
+- **Off-grid notes in the other views:** the tracker shows how far off in percent of a step, counted from the nearest line
+  (`-06` = early); that column only appears when a pattern needs it. In the step view the block sits slightly left or right.
+- **Two notes in one cell** (to try out): a small number marks the cell, which shows the note nearest to the line. Double-click
+  the mark to open the piano roll there. The tracker only changes the note it shows, and typing over a note keeps its timing.
 - One note at a time per lane. In BlastTracker II, a chord spreads over free channels.
-- Drag a ring-out note's right edge to give it an end, double-click to let it ring again. It can't go past the lane's next
-  hit. In the tracker, the end is a note off (`===`).
-- Drums layout: a small `+3` or `-5` on notes that aren't at the drum's normal pitch, and double-clicking a lane's name opens
-  it in Pitch. In Pitch, the other lanes show faintly behind. In both, a strip along the bottom sets how hard each note is hit.
-
-**What it takes**
-
-- A pattern is a grid of cells today (`Source/Pattern.h`), and a delay can only be whole ticks, 6 per row. It has to become a
-  list of notes with exact times that all three views draw from. Old projects must still open and sound the same.
-- `.it` files only know ticks, so saving as `.it` has to round the off-grid notes. The exact times stay in the REAPER project.
+- `.it` files only know ticks, so saving as `.it` will have to round. The exact times stay in the REAPER project.
 
 ---
 
