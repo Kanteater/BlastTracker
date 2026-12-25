@@ -121,7 +121,8 @@ Equal hits, all hats: bands independent, about 1 dB, the fade 5-10 %.
 - Rusty and Unruly include room sound, so their long fades may be partly the room.
 - Not answered: why the top band of open hats differs so much between kits, and whether a closed hat made from fresh noise sounds right. That needs listening.
 
-## First hats from scratch (24 December 2026, evening; not judged by the user yet)
+## First hats from scratch (24 December 2026, evening)
+The user's verdict: "amazingly close matches", but the noise of a couple of open hats overdone and trailing out too long, mainly on dry. Fixed the same evening, see the end.
 Page: `research/listen/First hats.html`. Scripts: `hats_prep.py`, `bank.py` (finds the notes), `hats_open.py` (plays them), `hats_closed.py`, `hats_page.py`.
 - **An open hat is a fixed set of notes.** About 540 notes taken from one Rusty hit, sizes and phases measured again, explain 83-96 % of *another* hit at 150-400 ms, and 50-87 % at 0.4-1.2 s. Hiss with the same colour and fade: about 0. Unruly 61-85 % at 150-400 ms above 700 Hz. The echo-free one much less (21-46 %): its pedal was held by a foot, so every hit is a slightly different hat. The echo-free "semi" and all closed hats act like hiss.
 - **How:** strips 120 Hz wide, subspace method (ESPRIT) for pitch and fade, least squares for size and phase. 6 s per hat on one core. At most 12 notes a strip gives 830-920.
@@ -129,3 +130,10 @@ Page: `research/listen/First hats.html`. Scripts: `hats_prep.py`, `bank.py` (fin
 - Off by band and moment over 700 Hz, new equal hits against the average real one: 1.8 / 1.7 / 2.0 dB (Rusty / Unruly / echo-free); a real hit 1.2 / 1.8 / 2.9. Soft hits 1.7 / 3.2 / 3.2, the recording turned down 1.7 / 3.4 / 2.6, a real one 1.1 / 3.1 / 2.0. Those numbers come from tuning two settings on these same hats, so they flatter.
 - **Closed hats** need nothing new: `fit.py` as it is, 62-92 tones, 1.0-1.4 dB off. The behaviour is the average of the same three kits, so that isn't a blind test either.
 - Not done: playing 900 notes in the plugin (cost not measured), an opening control, closing an open hat, cymbals.
+
+### The noise that trailed on (same evening)
+Measured: the dry hat ended 4.5 dB too loud at 2-2.6 s, and noise was 29 / 50 / 58 % of its energy at .1-.5 / .5-1.2 / 1.2-2.5 s. Three causes, all fixed by general rules in `hats_open.py`:
+- The noise curve ended at its last knot (2.2 s) and stayed at that level. Now it fades on as fast as the hat does, and the hat is learned from 4 s instead of 3 (`onward`).
+- What the notes got wrong was counted as noise, also where they rang too long. Now the noise only fills up what the notes leave open; notes may be turned down, or up by 1.5 dB at most. With 3 dB the dry hat sounded too much like notes (its spectrum was more peaky than the real one's).
+- The dry hat fades faster and faster (its foot-held pedal), which steady notes can't. One number per hat, `droop`, dB per s^2: dry -1.8 (other hits -1.9 to -4.3), Rusty and Unruly 0.
+Also 20 notes a strip instead of 12 (1390-1540 notes). Now the dry hat is within 2 dB of the real one all the way to 3.4 s, and noise is 10 / 26 / 34 % of its energy. New equal hits against real ones: 2.8 / 2.6 / 2.4 dB (dry / Rusty / Unruly; a real one 3.0 / 1.8 / 2.8). Soft hits of the dry one are still its weak spot (5.6, the recording turned down 4.7). For the plugin: 12 a strip is nearly as good if 1500 notes cost too much.
