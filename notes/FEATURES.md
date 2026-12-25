@@ -109,6 +109,7 @@ sample both happen in the plugin.
 
 | Feature | What it does | Status |
 |---|---|---|
+| **Piano roll** | A third view of the same pattern, with notes off the grid. The plan is below | Agreed |
 | **More than 8 lanes** | Patterns already have room for 16, but there's no button to add lanes | Idea |
 | **Take number** | A new performance of the same part, like recording another take | Idea |
 | **Fresh every time** | A switch for jamming: new variation on every play | Idea |
@@ -120,6 +121,37 @@ sample both happen in the plugin.
 | **Count-in** | For practicing and recording | Agreed |
 | **Import .it and MIDI files** | Bring in patterns from old songs or MIDI grooves. Export to .it as well | Agreed |
 | **Starter grooves** | Rock beats from real drummers, plus metal and EDM patterns we make ourselves | Idea |
+
+### The piano roll
+
+Useful here, and groundwork for BlastTracker II. Nothing is built yet.
+
+**Decided**
+
+- **Two layouts, with a switch.** *Drums*: one row per lane. *Pitch*: a keyboard on the left, for one lane at a time.
+- **A note rings out unless you give it an end.** The two look different at any zoom:
+  - Ring-out: one short block with a round right end and three dots inside. The dots go when there's no room for them.
+    No tail to show how long the drum really rings.
+  - Set length: a bar with a square end and a dark line at its right edge.
+- **Notes can sit off the grid.** The tracker and step views show how far off, in percent of a step.
+
+**Suggested, not decided**
+
+- Count the percentage from the nearest line, early or late: a snare just ahead of the beat reads `-6` on its own row, not
+  `94` on the row before. The tracker gets a small extra column for it, and a step's block sits slightly left or right.
+- Keep the exact time underneath and round only what's shown, so nothing drifts between views.
+- Two notes in one tracker cell: mark the cell ("2 notes here"), and a finer grid shows both.
+- One note at a time per lane. In BlastTracker II, a chord spreads over free channels.
+- Drag a ring-out note's right edge to give it an end, double-click to let it ring again. It can't go past the lane's next
+  hit. In the tracker, the end is a note off (`===`).
+- Drums layout: a small `+3` or `-5` on notes that aren't at the drum's normal pitch, and double-clicking a lane's name opens
+  it in Pitch. In Pitch, the other lanes show faintly behind. In both, a strip along the bottom sets how hard each note is hit.
+
+**What it takes**
+
+- A pattern is a grid of cells today (`Source/Pattern.h`), and a delay can only be whole ticks, 6 per row. It has to become a
+  list of notes with exact times that all three views draw from. Old projects must still open and sound the same.
+- `.it` files only know ticks, so saving as `.it` has to round the off-grid notes. The exact times stay in the REAPER project.
 
 ---
 
