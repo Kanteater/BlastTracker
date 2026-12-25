@@ -148,3 +148,11 @@ Eight, each from one real hit, played by the plugin's engine. Average difference
 crash 1.7 / 3.5 (2.7) / 4.1 (4.0); sizzle 2.2 / 4.6 (3.1) / 4.4 (3.5); crash 2 2.7 / 5.3 (4.9) / 5.3 (5.2); china 1.9 / 3.9 (2.9) / 4.3 (2.8); china 2 4.4 / 8.0 (5.4) / 7.8 (5.4); splash 4.1 / 5.9 (3.5) / 9.9 (8.6); ride 2.2 / 3.5 (2.5) / 4.7 (3.6); bell 1.5 / 2.2 (1.7) / 5.1 (4.0).
 - Soft hits are never closer than the recording turned down: the shared "soft = a little duller" rule doesn't predict a cymbal. At 15 % the first .1 s over 8 kHz moves -12 (ride) to +5 dB (crash 2) in real ones, -1 to -3 in ours.
 - China 2 and the splash are off on the hard hit already; not looked into.
+
+### Why soft cymbals are wrong, and what would fix it (25 December 2026)
+The user heard it: on soft hits the hiss of many notes dies down and a bell-like ringing is left. Measured on 8 cymbals and 3 open hats (sixth-octave bands, four moments up to 2 s, loudness evened out):
+- Share of the energy in the 12 strongest notes (.03-.53 s), hard -> softest hit: splash 21 -> 95 %, crash 35 -> 74, china 2 16 -> 47, second crash 36 -> 61, sizzle 25 -> 55; the ride hardly (42 -> 48, it loses its top instead). Ours stays where it was (splash 27).
+- A hard hit's tail goes the same way (splash 21 -> 83 % after 2 s) but doesn't predict the soft hit well enough: starting later in the fade helps china 2 at -18 dB (6.7 -> 3.9 dB), not the crash, sizzle, china or bell.
+- **The recipe can hold a soft cymbal:** learned from the softest hit itself it is 0.8-2.2 dB off, with the right share of ringing (splash 94 of 95 %). Two real hits of that strength differ by 1.0-3.4.
+- **It can't be guessed from the hard hit:** 48 combinations of rules (short notes lose more, weak notes lose more, noise loses more, duller), none better on average than today's (4.9 dB; the recording turned down 4.6). The average change of the other cymbals doesn't help either (4.5).
+- **A soft hit as well as a hard one does:** the change of the cymbal itself, straight in dB: 2.1 dB. Hard + softest blended for the hits between: 2.9 (recording turned down 4.3), measured on recordings, not on recipes yet.
