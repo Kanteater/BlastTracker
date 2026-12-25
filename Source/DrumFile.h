@@ -16,6 +16,7 @@ struct DrumData
     juce::NamedValueSet start;          // knob settings the drum starts with
     juce::File file;
     bool snare = false;
+    juce::String kind;                  // kick, snare or open hat
 };
 
 namespace drumfile
@@ -32,6 +33,48 @@ inline juce::File folder()
     if (const auto test = juce::SystemStats::getEnvironmentVariable ("BLASTTRACKER_DRUMS", {}); test.isNotEmpty()) return F (test);
     const auto dev = F::getSpecialLocation (F::userHomeDirectory).getChildFile ("dev/BlastTracker Drums");
     return dev.isDirectory() ? dev : F::getSpecialLocation (F::userMusicDirectory).getChildFile ("BlastTracker Drums");
+}
+
+// Folders inside the drum folder are how drums are sorted. They are plain folders, so Finder can sort them too.
+inline juce::Array<juce::File> folders (const juce::File& in)
+{
+    auto f = in.findChildFiles (juce::File::findDirectories | juce::File::ignoreHiddenFiles, false);
+    f.sort();
+    return f;
+}
+
+inline juce::Array<juce::File> in (const juce::File& f)          // right in this folder
+{
+    auto d = f.findChildFiles (juce::File::findFiles | juce::File::ignoreHiddenFiles, false, juce::String ("*") + kExtension);
+    d.sort();
+    return d;
+}
+
+constexpr int kDepth = 4;          // folders in folders; also the end of a link that leads back to itself
+
+inline juce::Array<juce::File> all (const juce::File& f, int depth = 0)
+{
+    juce::Array<juce::File> d;
+    if (depth < kDepth) for (const auto& sub : folders (f)) d.addArray (all (sub, depth + 1));
+    d.addArray (in (f));
+    return d;
+}
+
+// Where a drum is now. If it was moved to another folder in Finder, it's found there by its name.
+inline juce::File find (const juce::File& f)
+{
+    if (f == juce::File() || f.existsAsFile()) return f;
+    juce::File found;
+    for (const auto& d : all (folder()))
+        if (d.getFileName() == f.getFileName()) { if (found != juce::File()) return {}; found = d; }          // two of them: can't tell which
+    return found;
+}
+
+// A new drum goes to Kicks, Snares or Hats if there is such a folder.
+inline juce::File folderFor (const juce::String& kind)
+{
+    const auto f = folder().getChildFile (kind.contains ("snare") ? "Snares" : kind.contains ("hat") ? "Hats" : "Kicks");
+    return f.isDirectory() ? f : folder();
 }
 
 inline double number (const juce::var& v, double lo, double hi, double other = 0)
@@ -61,14 +104,15 @@ inline std::unique_ptr<DrumData> read (const juce::String& text, const juce::Fil
 {
     using namespace drum;
     const auto j = juce::JSON::parse (text);
-    if (j["format"].toString() != "BlastTracker drum" || (int) j["version"] > 1) return nullptr;
+    if (j["format"].toString() != "BlastTracker drum" || (int) j["version"] > 3) return nullptr;
     const auto tones = j["tones"], noise = j["noise"], bend = j["bend"], how = j["behaviour"], wires = j["wires"], click = j["click"], fin = j["finish"], loud = j["loudness"];
     if (noise.size() != kBands || loud["db"].size() != kDrives) return nullptr;
 
     auto d = std::make_unique<DrumData>();
     auto& r = d->recipe;
     d->name = j["name"].toString(); d->text = text; d->file = file;
-    r.snare = d->snare = j["kind"].toString() == "snare";
+    d->kind = j["kind"].toString();
+    r.snare = d->snare = d->kind == "snare";
     r.at = number (j["at"], 1, 100, 80); r.stretch = number (j["stretch"], 1, 1000, 1); r.dur = number (j["dur"], .01, 60, .8);
     r.nk = juce::jlimit (3, kKnots, (int) j["knots"]);
     for (int i = 0; i < juce::jmin (kMaxTones, tones.size()); ++i)
@@ -88,6 +132,22 @@ inline std::unique_ptr<DrumData> read (const juce::String& text, const juce::Fil
     if (bend["b"].size() > 0) fill (bend["b"], r.b, kKnots);
     table (how["slope"], r.slope);
     for (int p = 0; p < kPatterns && p < how["vary"].size(); ++p) table (how["vary"][p], r.vary[(size_t) p]);
+    if (const auto hat = j["notes"]; hat.isObject())
+    {
+        const auto f = hat["f"], dd = hat["d"], db = hat["db"], ph = hat["phase"];
+        for (int i = 0; i < juce::jmin (kMaxNotes, f.size(), dd.size(), juce::jmin (db.size(), ph.size())); ++i)
+            r.notes.push_back ({ number (f[i], 1, 22050, 1000), number (dd[i], .05, 1.0e5, 10), number (db[i], -400, 40, -400), number (ph[i], -10, 10) });
+        for (auto& n : r.notes) { n.d2 = n.d; n.db2 = n.db; }
+        rows (hat["lift"], r.lift);
+        r.droop = number (hat["droop"], -1000, 0); r.noteSpread = number (hat["spread"], 0, 12, 2); r.noteTurn = number (hat["turn"], 0, 1, .25);
+        if (const auto soft = hat["soft"]; soft.isObject() && soft["d"].size() >= (int) r.notes.size() && soft["db"].size() >= (int) r.notes.size() && soft["noise"].size() == kBands)
+        {
+            r.twoHits = true;
+            r.soft.at = juce::jmin (number (soft["at"], 0, 100, 20), r.at - 5.0); r.soft.droop = number (soft["droop"], -1000, 0);
+            for (size_t i = 0; i < r.notes.size(); ++i) { r.notes[i].d2 = number (soft["d"][(int) i], .05, 1.0e5, 10); r.notes[i].db2 = number (soft["db"][(int) i], -400, 40, -400); }
+            rows (soft["noise"], r.soft.e); rows (soft["lift"], r.soft.lift);
+        }
+    }
     if (wires.isObject())
     {
         r.wires = true;
@@ -108,7 +168,13 @@ inline std::unique_ptr<DrumData> read (const juce::String& text, const juce::Fil
     return d;
 }
 
-inline std::unique_ptr<DrumData> read (const juce::File& file) { return isDrum (file) && file.getSize() < 4 * 1024 * 1024 ? read (file.loadFileAsString(), file) : nullptr; }
+inline std::unique_ptr<DrumData> read (const juce::File& file)
+{
+    if (! isDrum (file) || file.getSize() >= 4 * 1024 * 1024) return nullptr;
+    auto d = read (file.loadFileAsString(), file);
+    if (d != nullptr) d->name = file.getFileNameWithoutExtension();          // it may have been renamed in Finder
+    return d;
+}
 
 // The same drum with another name and other starting settings.
 inline juce::String withSettings (const DrumData& d, const juce::String& name, const juce::NamedValueSet& start)

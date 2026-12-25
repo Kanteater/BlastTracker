@@ -8,6 +8,7 @@ Score = how likely the recording is, if the tones are exact and the noise is ran
 import sys, os, time, numpy as np, torch, math
 from engine import *
 HERE = os.path.dirname(os.path.abspath(__file__)); OUT = HERE + '/../out/recipe/'; DB = 10 / math.log(10); BW = FC * (2 ** (1 / 6) - 2 ** (-1 / 6)); FLOOR = (.5 * 10 ** (-84 / 20)) ** 2
+LONG = os.environ.get('LONG_SNARE') == '1'          # set by make.py for a snare that still sounds after .8 s; without it nothing here changes
 COST = [float(v) for v in os.environ.get('COST', '6,5,8,18').split(',')]
 def cost(f): return np.interp(np.log(f), np.log([100, 500, 1500, 3000]), COST)          # what a tone must gain, in nats. Low down the ear hears single tones, higher up a crowd of them is hiss. Real drums ring the same way on every hit up to about 1.2 kHz; made of hiss, that ring sounds like gravel
 def hush(f):
@@ -64,8 +65,12 @@ def look(x, y, r, alpha, used):
     out = []
     for c in sorted(found, reverse=True):
         if c[0] < cost(c[1]): continue
-        if all(abs(math.log2(c[1] / o[1])) > .2 for o in out) and all(abs(c[1] - f) > .6 * min(c[2], 30) / math.pi for f in used): out.append(c)
+        if all(abs(math.log2(c[1] / o[1])) > .2 or LONG and apart(c, o) for o in out) and all(abs(c[1] - f) > .6 * min(c[2], 30) / math.pi for f in used): out.append(c)
     return out
+def apart(c, o):
+    """c is a loud, short tone and o a quiet, slow one: they explain different moments, so o can't stand in for c. The longer a sound, the more there is to gain from its quiet tail:
+    with 1.5 s of a real snare a tone at 190 Hz, 54 dB under the main note at 178, won over it in every round, and the main note never got in (that is why snares were cut at .8 s)"""
+    return c[2] > 4 * o[2] and c[4] > 4 * o[4]
 def empty(x, tau):
     n = len(x); m = len(knots(n)); i = np.minimum((LEAD + knots(n) * SR).astype(int), n - 1); E = np.array([10 * np.log10(white(x, b, 1)[i] + FLOOR / 30) for b in range(len(FC))]); K = 0
     return dict(lf=T(np.zeros(K)), ld=T(np.zeros(K)), la=T(np.zeros(K)), ph=T(np.zeros(K)), sh=T(np.zeros(K)), G=T(np.zeros((K, m))), E=T(E), ltau=T(math.log(tau)), push=T(np.zeros(2)), lB=T(-6.), lk=T(math.log(30.)), b=T(np.zeros(m)), n=n)

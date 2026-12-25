@@ -108,7 +108,7 @@ static double apart (const std::vector<float>& a, const std::vector<float>& b, i
 
 static void drumTests()
 {
-    const auto files = PIGTrackerAudioProcessor::drumFiles (pt::drumfile::folder());
+    const auto files = pt::drumfile::all (pt::drumfile::folder());
     std::cout << "--- drums: " << files.size() << " files in " << pt::drumfile::folder().getFullPathName() << std::endl;
     if (files.isEmpty()) { std::cout << "      no drums there, skipped" << std::endl; return; }
     auto find = [&] (const juce::String& n) { for (auto& f : files) if (f.getFileNameWithoutExtension().containsIgnoreCase (n)) return f; return files[0]; };
@@ -469,9 +469,61 @@ int main()
             ed->keyPressed (juce::KeyPress (juce::KeyPress::F8Key));
             check (stopped && d.params.getRawParameterValue ("play")->load() < 0.5f, "F8 stops; F8 again stays stopped");
         }
+        // Backslash: start and stop, from every view; only with Sync off, and not together with Cmd.
+        {
+            auto play = [&] { return d.params.getRawParameterValue ("play")->load() > 0.5f; };
+            auto sync = [&] (float v) { d.params.getParameter ("sync")->setValueNotifyingHost (v); };
+            std::function<juce::Component* (juce::Component&, int)> view = [&] (juce::Component& c, int which) -> juce::Component*
+            {
+                for (auto* k : c.getChildren())
+                {
+                    if ((which == 1 && dynamic_cast<TrackerView*> (k) != nullptr) || (which == 2 && dynamic_cast<PianoRollView*> (k) != nullptr)) return k;
+                    if (auto* f = view (*k, which)) return f;
+                }
+                return nullptr;
+            };
+            const juce::KeyPress slash ('\\', {}, '\\'); bool toggles = true, left = true, quiet = true;
+            for (int v = 0; v < 3; ++v)
+            {
+                d.viewMode = v; sync (0); d.params.getParameter ("play")->setValueNotifyingHost (0);
+                std::unique_ptr<juce::AudioProcessorEditor> ed (d.createEditor());
+                const auto before = d.pattern();
+                if (auto* w = view (*ed, v))          // the view sees it first, whichever column the cursor is in
+                    for (int i = 0; i < 9; ++i) { left = left && ! w->keyPressed (slash); if (v == 1) w->keyPressed (juce::KeyPress (juce::KeyPress::rightKey)); }
+                else left = left && v == 0;
+                left = left && d.pattern() == before;
+                ed->keyPressed (slash); toggles = toggles && play(); ed->keyPressed (slash); toggles = toggles && ! play();
+                quiet = quiet && ! ed->keyPressed (juce::KeyPress ('\\', juce::ModifierKeys::commandModifier, '\\')) && ! play();
+                sync (1); quiet = quiet && ! ed->keyPressed (slash) && ! play(); sync (0);
+            }
+            check (toggles, "backslash starts and stops, from all three views"); check (left, "no view uses backslash for anything else"); check (quiet, "it leaves Cmd and a synced plugin alone");
+            d.viewMode = 0;
+            // It goes on from the row where it stopped, in a pattern and in a song; with Shift from the top.
+            const juce::KeyPress top_ ('|', juce::ModifierKeys::shiftModifier, '|'), f8 (juce::KeyPress::F8Key);
+            juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer m; d.setPlayConfigDetails (0, 2, 48000, 512); d.prepareToPlay (48000, 512);
+            auto run = [&] (int blocks) { for (int i = 0; i < blocks; ++i) { b.clear(); d.processBlock (b, m); } };
+            std::unique_ptr<juce::AudioProcessorEditor> ed (d.createEditor());
+            d.setOrderPattern (0, 0); d.insertOrder (0);          // the same pattern twice
+            const bool twice = d.song().order.size() >= 2;
+            for (float song : { 0.0f, 1.0f })
+            {
+                d.params.getParameter ("songMode")->setValueNotifyingHost (song); d.forgetPosition(); run (1);
+                const int perPattern = (int) (d.pattern().lengthInBeats() * 60.0 / d.shownBpm.load() * 48000 / 512);
+                ed->keyPressed (top_); run (song > 0 ? perPattern + 100 : 100); const int row = d.playRow.load(), order = d.playOrder.load();
+                ed->keyPressed (slash); run (3); const bool stopped = ! play() && d.playRow.load() < 0;
+                ed->keyPressed (slash); run (1); const int again = d.playRow.load(), orderAgain = d.playOrder.load();
+                run (60); const bool goes = d.playRow.load() > row;
+                ed->keyPressed (top_); run (2); ed->keyPressed (top_); run (1); const int top = d.playRow.load(), topOrder = d.playOrder.load();
+                run (100); ed->keyPressed (f8); run (1); ed->keyPressed (f8); ed->keyPressed (slash); run (1); const int after = d.playRow.load();
+                ed->keyPressed (top_); run (1);
+                check (row > 2 && stopped && again == row && order == orderAgain && goes && (song == 0 || (twice && order == 1)), juce::String (song > 0 ? "song" : "pattern") + ": backslash stops, then goes on from row " + juce::String (row) + " (" + juce::String (again) + "), entry " + juce::String (order) + " (" + juce::String (orderAgain) + ")");
+                check (top == 0 && topOrder <= 0 && after == 0, "with Shift from the top; after F8 twice it starts at the top without Shift too");
+            }
+            d.params.getParameter ("songMode")->setValueNotifyingHost (0);
+        }
         snapshot (0, "pig_editor.png");
         snapshot (1, "pig_tracker.png");
-        if (const auto f = PIGTrackerAudioProcessor::drumFiles (pt::drumfile::folder()); ! f.isEmpty())
+        if (const auto f = pt::drumfile::all (pt::drumfile::folder()); ! f.isEmpty())
         {
             d.loadLaneDrum (0, f[0]); snapshot (0, "pig_drum.png");
             d.loadLaneDrum (1, f.getLast()); d.selectedLane = 1; d.panelMore = true; snapshot (0, "pig_drum_more.png");

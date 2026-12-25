@@ -1,5 +1,5 @@
 // Makes real drums from real samples through the plugin, exactly as a click on "Make a drum" does. Takes a few minutes.
-// Tests/run_make_test.sh <kick.wav> <snare.wav>      (writes its drums to $BLASTTRACKER_DRUMS, not to the user's folder)
+// Tests/run_make_test.sh <kick.wav> <snare.wav>, or song.it:3 for a sample of a tracker file      (writes its drums to $BLASTTRACKER_DRUMS, not to the user's folder)
 #include <CoreFoundation/CoreFoundation.h>
 #include <JuceHeader.h>
 #include "../Source/PluginProcessor.h"
@@ -15,7 +15,9 @@ int main (int argc, char** argv)
     using S = pt::DrumMaker::State;
     juce::ScopedJuceInitialiser_GUI init;
     if (argc < 3) { std::cout << "needs a kick and a snare sample" << std::endl; return 1; }
-    const juce::File kick (argv[1]), snare (argv[2]);
+    struct Source { juce::File file; int number = 0; };
+    auto source = [] (const juce::String& t) { const auto n = t.fromLastOccurrenceOf (":", false, false); const bool it = t.containsIgnoreCase (".it:"); return Source { juce::File (it ? t.upToLastOccurrenceOf (":", false, false) : t), it ? n.getIntValue() : 0 }; };
+    const auto kick = source (argv[1]), snare = source (argv[2]);
     const auto drums = pt::drumfile::folder(); drums.createDirectory();
     const auto jobs = pt::DrumMaker::lab().getSiblingFile ("out/recipe/made/jobs");
     check (pt::DrumMaker::available(), "the lab is there");
@@ -40,7 +42,9 @@ int main (int argc, char** argv)
     p.selectedLane = 5; ++p.songVersion; picture ("make_failed.png");
 
     // Three in a row: the kick, one that is stopped while it runs, one that is stopped while it waits, and the snare
-    check (p.loadLaneSample (0, kick) && p.loadLaneSample (1, snare) && p.loadLaneSample (2, kick), "samples load");
+    auto load = [&p] (int l, const Source& f) { return f.number > 0 ? p.loadLaneTrackerSample (l, f.file, f.number) : p.loadLaneSample (l, f.file); };
+    check (load (0, kick) && load (1, snare) && load (2, kick), "samples load");
+    const auto kickName = p.lane (0).name;
     p.selectedLane = 0; ++p.songVersion; picture ("make_ready.png");
     p.makeLaneDrum (2, 1, 80); p.makeLaneDrum (3, 0, 80); p.makeLaneDrum (0, 0, 80); p.makeLaneDrum (1, 2, 80);
     messages (.5);
@@ -67,10 +71,17 @@ int main (int argc, char** argv)
     for (int l : { 0, 1 }) if (p.makerState (l).what == S::Failed) std::cout << "      lane " << l + 1 << ": " << p.makerState (l).text << std::endl;
     messages (.5);
     check (! backwards && pictured, "progress only goes forward");
-    check (p.lane (0).drum != nullptr && p.lane (0).name == kick.getFileNameWithoutExtension() && ! p.lane (0).drum->snare, "the kick is on its lane: " + p.lane (0).name);
+    check (p.lane (0).drum != nullptr && p.lane (0).name == kickName && ! p.lane (0).drum->snare, "the kick is on its lane: " + p.lane (0).name);
     check (p.lane (1).drum != nullptr && p.lane (1).drum->snare && p.lane (1).drum->recipe.wires, "the snare is on its lane, with wires: " + p.lane (1).name);
     check (message.contains ("ready on lane 2"), "message: " + message);
     check (drums.getNumberOfChildFiles (juce::File::findFiles) == before + 2, "two new files, nothing from the stopped ones");
+
+    for (int l : { 0, 1 })
+        if ((l == 0 ? kick : snare).number > 0 && p.lane (l).drum != nullptr)
+        {
+            const auto& r = p.lane (l).drum->recipe; const auto rate = p.lane (l).sample->sampleRate;
+            check (std::abs (r.rate - rate) < 1.0 && p.lane (l).drum->text.contains ("crunch"), "lane " + juce::String (l + 1) + " knows the old sample rate: " + juce::String (r.rate, 0) + " Hz, and starts with Crunch up");
+        }
 
     // Drum against sample
     if (p.lane (0).drum != nullptr)

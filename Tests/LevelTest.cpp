@@ -16,7 +16,7 @@ int main()
     auto heap = std::make_unique<PIGTrackerAudioProcessor>(); auto& p = *heap; Host h; p.setPlayHead (&h);
     p.setPlayConfigDetails (0, 2, 48000, 512); p.prepareToPlay (48000, 512);
     p.params.getParameter ("sync")->setValueNotifyingHost (1.0f);
-    const auto files = PIGTrackerAudioProcessor::drumFiles (pt::drumfile::folder());
+    const auto files = pt::drumfile::all (pt::drumfile::folder());
     juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer m;
     auto put = [&] (int r, int l, int v) { p.editCell (r, l, [=] (pt::Cell& c) { c.note = 60; c.instrument = (uint8_t) (l + 1); c.volume = (int8_t) v; }); };
     auto peak = [&] (int blocks) { float t = 0; h.playing = false; p.processBlock (b, m); h.playing = true;

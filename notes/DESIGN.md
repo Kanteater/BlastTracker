@@ -10,10 +10,10 @@ impossible sounds (see bot2's playbook). The full .it tracker will be
 BlastTracker II (libopenmpt). All planned features, with where each one stands:
 `notes/FEATURES.md`.
 
-## Core idea: one pattern, two views
+## Core idea: one pattern, three views
 
-- There is one pattern model, shown two ways: a **step sequencer** (Phase 1) and
-  an **Impulse Tracker-style tracker view** (Phase 2).
+- There is one pattern model, shown three ways: a **step sequencer** (Phase 1), an
+  **Impulse Tracker-style tracker view** (Phase 2) and a **piano roll** (Source/PianoRollView.h).
 - **One step column = one tracker row.** So "rows per beat" directly sets the
   grid density: 4 = 16ths, 8 = 32nds, 3 or 6 = triplets.
 - The model is **.it-compatible from day one** so patterns map 1:1 to .it
@@ -31,6 +31,17 @@ BlastTracker II (libopenmpt). All planned features, with where each one stands:
 - Supported effects now: `SDx` note delay (x ticks), `Qxy` retrigger every y
   ticks with IT's volume-change table for x. 6 ticks per row ("speed") by
   default.
+- **Notes off the grid:** `Cell::nudge` is how far a note is from its row, in rows
+  (-0.06 = 6 % early). A note belongs to its nearest row; only the last row holds
+  notes up to a whole row late. More notes in the same cell go to `Pattern::extras`
+  (no effects); the cell itself always holds the one nearest to the row. Use
+  `events()`, `put()` and `remove()` to work with exact times. An `.it` export has
+  to round nudges to ticks.
+- A note's end is a note off in the same lane. There is no separate length.
+- **Undo** (Source/History.h): every edit goes through `changePattern()`, which edits a
+  copy and swaps it in. Up to 500 steps; patterns that didn't change are shared.
+  `beginGesture()`/`endGesture()` make one drag one step. Covers patterns, grid,
+  length and order list, not the knobs (those are the host's).
 - Song: list of patterns plus an **order list** (Phase 1 only plays the first
   order entry, looping).
 
@@ -43,16 +54,16 @@ BlastTracker II (libopenmpt). All planned features, with where each one stands:
 - Sync ON: position comes from the host PPQ every block (stateless, so loops
   and jumps just work), sample-accurate to the tick. Sync OFF: own BPM and
   play button, runs whenever the host processes audio.
-- Changing rows per beat re-quantizes: each hit keeps its musical time; the
-  nearest tick becomes row + `SDx` delay. Repeated changes are computed from
+- Changing rows per beat re-quantizes: each note keeps its exact time. One that
+  falls on a tick between rows becomes row + `SDx` delay, any other a nudge. Repeated changes are computed from
   the pattern as it was before the first change, so 4 → 3 → 4 is lossless
   (until you edit a cell).
 
 - Q on a row without a note continues retriggering the note above it, as
   long as every row in between also has Q (IT behaviour; the counter runs on
-  from the note). Re-quantizing a retriggered note snaps it to the nearest row
-  (its effect column can't also hold a delay), scales the retrigger rate to
-  stay the same in real time, and adds Q-only rows where it spills over.
+  from the note). Re-quantizing a retriggered note keeps its start
+  as a nudge (the whole roll moves with it), scales the retrigger rate to
+  stay the same in real time (to the nearest tick), and adds Q-only rows where it spills over.
 - Note cut `^^^` (254) fades the lane out in 3 ms, note off `===` (255) in
   50 ms. The note's pitch plays the sample faster/slower (C-5 = own pitch).
   The instrument column is stored for .it but each lane always plays its own
@@ -65,6 +76,13 @@ BlastTracker II (libopenmpt). All planned features, with where each one stands:
 - Test: `Tests/run_engine_test.sh` (after building "BlastTracker - Shared Code"
   Debug) drives the real processor with a fake host clock and an impulse
   sample and checks every hit lands on the exact sample frame.
+- A block that joins up with the last one starts looking for notes exactly where that one
+  stopped, so none is doubled or dropped. How a drum hit varies depends on its row and
+  tick, not on its nudge: fine timing never changes its sound.
+- More tests: `run_note_test.sh` (exact times, shared cells, undo, saving; tracker files as
+  arguments), `run_roll_test.sh` (piano roll by mouse and keys), `run_it_test.sh` (the .it
+  reader), and `run_same_sound.sh make|check <folder>`, which records random projects with one
+  version and proves that another plays them sample for sample the same.
 
 ## Colours (Source/Colours.h), shared by both views
 
@@ -108,6 +126,22 @@ BlastTracker II (libopenmpt). All planned features, with where each one stands:
   projects), `Tests/build_drum_test.sh` with `research/recipe/live_check.py` and `live_check2.py` (against the lab). `Tests/run_make_test.sh <kick.wav> <snare.wav>` makes two real drums through the plugin (a few minutes; set
   `BLASTTRACKER_DRUMS` to a test folder).
 
+- **Open hats and cymbals** (`Recipe::notes`, file version 2): up to 1024 notes of pitch, fade, level and phase, sorted by
+  band and played eight at a time (`NoteGroup`). All they share is one curve per band (`lift`) and `droop`. A note group ends
+  when its last note is under -100 dB. Their chances come from a random series of their own, so every older drum's hits are bit
+  for bit what they were (`run_same_sound.sh`). Found by `research/recipe/hats_open.py`, written by `hats_make.py`, compared
+  with the engine by `hats_check.py` (notes: the same wave, 31 to 46 dB down; whole hits within 1 dB on average). 65 to 85 us to
+  start, 1.3 to 2.2 % of a core while one rings. Test: `run_hat_test.sh`.
+- **Two hits** (`Recipe::soft`, `twoHits`, file version 3): the same notes with a second level and fade each, and second noise,
+  lift and droop, from a soft hit. `softly()` gives how far a hit is from the hard one (0) to the soft one (1), straight in dB,
+  times Dynamics; harder or softer than both only changes the volume. Worked out once at the start of a hit, so it costs
+  nothing extra. Made by `hats_two.py`; `make.py` takes the soft sample and its strength as two more arguments. The soft
+  sample (`softSamples`) belongs to the lane until it gets another sample and isn't saved with the project.
+- **Drum folders** (`drumfile::folders/in/all/find`): plain folders, up to four deep. A drum is called what its
+  file is called. A project holds the whole drum, so moving or renaming a file never breaks one; a moved file is
+  found again by its name. Questions are drawn inside the plugin's window (`Question` in DrumPanel.h). JUCE's
+  AlertWindow opens its own window and crashes where there is no screen, as in the tests. Test: `run_folder_test.sh`.
+
 ## Bus layout plan
 
 - Now: no audio input, one stereo main output, MIDI in. MIDI out is already
@@ -125,7 +159,8 @@ BlastTracker II (libopenmpt). All planned features, with where each one stands:
    digits for instrument/volume, letter + hex for effects. Transport keys
    in both views: F5 play song, F6 play pattern, F7 play from the cursor
    row (step view: first bar on screen), F8 stop where you are (press again to go back to
-   the top).
+   the top). Backslash stops, and goes on from the start of the row it stopped on (`resumeBeat`; F8 twice forgets it); with Shift it starts from the top, like the Play button. Only with Sync off: no view uses it, Return
+   also presses the button that was clicked last, and the space bar is the DAW's.
    A plugin can't move the host's playhead, so F5-F7 switch Sync off and
    carry on at the host's tempo. In REAPER, turn on
    "Send all keyboard input to plug-in" in the FX window's menu.)

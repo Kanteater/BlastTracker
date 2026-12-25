@@ -59,6 +59,9 @@ inline const std::array<Def, Count>& all()
     return d;
 }
 
+// An open hat has no pitch drop, and its hundreds of notes don't slide or turn into square waves.
+inline bool notForHats (int k) { return k == Bend || k == Slide || k == Square || k == Follow; }
+
 inline bool isSwitch (int k) { return k >= kFirstSwitch; }
 
 inline juce::String text (int k, float v)

@@ -8,6 +8,57 @@
 #include "PluginProcessor.h"
 #include "Colours.h"
 
+// Asks for one line of text, on top of the plugin's own window. (JUCE's AlertWindow opens a window of its own, which can end up behind the DAW.)
+class Question : public juce::Component
+{
+public:
+    Question (const juce::String& what, const juce::String& yes, std::function<void (const juce::String&)> answer) : title (what), done (std::move (answer))
+    {
+        ok.setButtonText (yes);
+        for (auto* c : std::initializer_list<juce::Component*> { &text, &ok, &cancel }) addAndMakeVisible (*c);
+        text.setFont (juce::FontOptions (15.0f));
+        text.onReturnKey = ok.onClick = [this] { finish (true); };
+        text.onEscapeKey = cancel.onClick = [this] { finish (false); };
+    }
+
+    void start() { if (isShowing()) text.grabKeyboardFocus(); }
+
+    void paint (juce::Graphics& g) override
+    {
+        namespace C = pt::colours;
+        g.fillAll (juce::Colours::black.withAlpha (0.55f));
+        g.setColour (C::panel); g.fillRect (box);
+        g.setColour (C::accent); g.drawRect (box, 1);
+        g.setColour (C::text); g.setFont (juce::FontOptions (15.0f));
+        g.drawFittedText (title, box.reduced (16, 12).removeFromTop (22), juce::Justification::centredLeft, 1);
+    }
+
+    void resized() override
+    {
+        box = getLocalBounds().withSizeKeepingCentre (380, 130);
+        auto r = box.reduced (16, 12); r.removeFromTop (28);
+        text.setBounds (r.removeFromTop (28));
+        r.removeFromTop (10);
+        ok.setBounds (r.removeFromRight (120).withHeight (28)); r.removeFromRight (8); cancel.setBounds (r.removeFromRight (90).withHeight (28));
+    }
+
+    juce::TextEditor text;
+    juce::TextButton ok, cancel { "Cancel" };
+
+private:
+    juce::String title;
+    std::function<void (const juce::String&)> done;
+    juce::Rectangle<int> box;
+
+    void finish (bool yes)
+    {
+        if (! isVisible()) return;
+        const auto typed = text.getText();
+        setVisible (false);
+        if (yes) done (typed);
+    }
+};
+
 class DrumPanel : public juce::Component, public juce::FileDragAndDropTarget
 {
 public:
@@ -30,20 +81,23 @@ public:
             s->setColour (juce::Slider::textBoxTextColourId, pt::colours::text);
             addChildComponent (s);
         }
-        for (auto* b : { &prev, &next, &name, &soft, &medium, &hard, &reset, &save, &more, &choose, &makeIt, &stop, &compare }) addAndMakeVisible (b);
+        for (auto* b : { &prev, &next, &name, &soft, &medium, &hard, &reset, &save, &more, &choose, &makeIt, &stop, &compare, &softHit, &noSoft }) addAndMakeVisible (b);
         prev.setTooltip ("The drum before this one in its folder"); next.setTooltip ("The next drum in its folder");
         name.setTooltip ("Choose a drum");
         soft.setTooltip ("Hear a hit at 30 %"); medium.setTooltip ("Hear a hit at 70 %"); hard.setTooltip ("Hear a hit at 100 %");
         reset.setTooltip ("Put every knob back to where this drum starts");
         save.setTooltip ("Save this drum with the knobs as they are now");
         more.setTooltip ("Show the other knobs");
-        makeIt.setTooltip ("Work out a drum with knobs from this sample. It takes a few minutes in the background; you can keep playing");
+        makeIt.setTooltip ("Work out a drum with knobs from this sample. It takes a few minutes in the background, an open hat less than one; you can keep playing");
         makeIt.setColour (juce::TextButton::buttonColourId, pt::colours::barRow.brighter (0.3f));
+        softHit.setTooltip ("A soft hit of the same hat or cymbal, if you have one. Soft hits then ring the way the real one does, and everything between is worked out. "
+                            "Best is a clearly soft hit, but not the very softest. You can also drop the file here");
+        noSoft.setTooltip ("Go without a soft hit");
         stop.setTooltip ("Stop making this drum");
         compare.setTooltip ("Switch between the drum and the lane's sample, to compare them");
-        for (int i = 0; i < 4; ++i) kind.addItem (pt::DrumMaker::kinds()[(size_t) i].name, i + 1);
+        for (int i = 0; i < (int) pt::DrumMaker::kinds().size(); ++i) kind.addItem (pt::DrumMaker::kinds()[(size_t) i].name, i + 1);
         kind.setTooltip ("What the drum behaves like: how its tone follows the strength, and how much hits differ. For a sound that is neither, try both. "
-                         "\"Crack stays\": soft hits keep their crack instead of losing it");
+                         "\"Crack stays\": soft hits keep their crack instead of losing it. \"Open hat, cymbal\" is for anything metal that rings on; a closed hat isn't");
         strength.setRange (10, 100, 5);
         strength.setValue (80, juce::dontSendNotification);
         strength.setDoubleClickReturnValue (true, 80);
@@ -51,7 +105,16 @@ public:
         strength.setTextValueSuffix (" %");
         strength.setColour (juce::Slider::trackColourId, pt::colours::beatRow.brighter (0.2f));
         strength.setTooltip ("How hard the hit in this sample was. The softer and harder ones are worked out from there. Most samples are fairly hard hits: 80 %");
-        addAndMakeVisible (kind); addAndMakeVisible (strength);
+        softStrength.setRange (0, 75, 5);
+        softStrength.setValue (20, juce::dontSendNotification);
+        softStrength.setSliderStyle (juce::Slider::LinearBar);
+        softStrength.setTextValueSuffix (" %");
+        softStrength.setColour (juce::Slider::trackColourId, pt::colours::beatRow.brighter (0.2f));
+        softStrength.setTooltip ("How hard the soft hit was. Guessed from how much quieter its sample is");
+        addAndMakeVisible (kind); addAndMakeVisible (strength); addAndMakeVisible (softStrength);
+        kind.onChange    = [this] { layMaker(); repaint(); };
+        softHit.onClick  = [this] { browseSoft(); };
+        noSoft.onClick   = [this] { proc.clearSoftSample (lane()); forget(); layMaker(); repaint(); };
         more.setClickingTogglesState (true);
         more.setColour (juce::TextButton::buttonOnColourId, pt::colours::barRow.brighter (0.3f));
         prev.onClick   = [this] { step (-1); };
@@ -65,7 +128,7 @@ public:
         save.onClick   = [this] { saveAs(); };
         makeIt.onClick = [this]
         {
-            const auto error = proc.makeLaneDrum (lane(), kind.getSelectedId() - 1, (int) strength.getValue());
+            const auto error = proc.makeLaneDrum (lane(), kind.getSelectedId() - 1, (int) strength.getValue(), (int) softStrength.getValue());
             if (error.isNotEmpty() && onMessage) onMessage (error);
             tick();
         };
@@ -90,24 +153,32 @@ public:
         if (shownLane != lane() || shownSample != ln.sampleTicket)          // another sample: guess what it is
         {
             shownSample = ln.sampleTicket;
+            if (proc.softSample (lane()) != nullptr) softStrength.setValue (proc.likelySoftStrength (lane(), (int) strength.getValue()), juce::dontSendNotification);
             const auto n = ln.sample != nullptr ? ln.sample->name : ln.name;
             const bool snare = n.containsIgnoreCase ("sn") || n.containsIgnoreCase ("clap") || n.containsIgnoreCase ("rim")
                                || (lane() == 1 && ! n.containsIgnoreCase ("kick") && ! n.containsIgnoreCase ("bd"));
-            kind.setSelectedId (snare ? 3 : 1, juce::dontSendNotification);
+            const bool closed = n.containsIgnoreCase ("cl") && ! n.containsIgnoreCase ("clap");
+            const bool ringing = n.containsIgnoreCase ("crash") || n.containsIgnoreCase ("ride") || n.containsIgnoreCase ("cymb") || n.containsIgnoreCase ("china") || n.containsIgnoreCase ("splash")
+                                 || (! closed && (n.containsIgnoreCase ("ohh") || n.containsIgnoreCase ("o-h") || (n.containsIgnoreCase ("hat") && n.containsIgnoreCase ("op"))));
+            kind.setSelectedId (ringing ? 5 : snare ? 3 : 1, juce::dontSendNotification);
         }
         if (shownLane != lane() || attached != drum) { detach(); shownLane = lane(); if (drum) attach(); attached = drum; }
         name.setButtonText (ln.name);
         more.setToggleState (proc.panelMore, juce::dontSendNotification);
-        const bool wires = drum && ln.drum->recipe.wires;
+        const bool wires = drum && ln.drum->recipe.wires, hat = drum && ln.drum->recipe.rings();
         for (int k = 0; k < knobs.size(); ++k)
         {
             knobs[k]->setVisible (drum && (k < pt::knobs::kMain || proc.panelMore));
             knobs[k]->setColour (juce::Slider::rotarySliderFillColourId, ln.colour);
-            const bool on = ! pt::knobs::all()[(size_t) k].snareOnly || wires;
+            const bool on = (! pt::knobs::all()[(size_t) k].snareOnly || wires) && ! (hat && pt::knobs::notForHats (k));
             knobs[k]->setEnabled (on);
             knobs[k]->setAlpha (on ? 1.0f : 0.35f);
         }
-        for (auto* b : switches) b->setVisible (drum && proc.panelMore);
+        for (int k = 0; k < switches.size(); ++k)
+        {
+            switches[k]->setVisible (drum && proc.panelMore);
+            switches[k]->setEnabled (! (hat && pt::knobs::notForHats (pt::knobs::kFirstSwitch + k)));
+        }
         for (auto* b : { &reset, &save }) b->setEnabled (drum);
         choose.setVisible (! drum);
         compare.setVisible (ln.drum != nullptr && ln.sample != nullptr && ln.sample->builtIn < 0);
@@ -129,32 +200,55 @@ public:
 
     void chooseFrom (juce::Component& target)
     {
-        juce::PopupMenu m;
-        const auto files = addDrums (m, proc, lane(), 1);
+        juce::PopupMenu m, move;
+        const auto files = addDrums (m, proc, lane(), 1000);
+        const auto here = proc.laneDrumFile (lane());
+        const auto places = addPlaces (move, here.getParentDirectory(), 100);
+        move.addSeparator();
+        move.addItem (3, "New folder...");
         m.addSeparator();
-        m.addItem (-1, "Load another drum...");
+        m.addSubMenu (here.existsAsFile() ? "Move " + here.getFileNameWithoutExtension() + " to" : juce::String ("Move this drum to"), move, here.existsAsFile());
+        m.addItem (1, "Load another drum...");
+        m.addItem (2, "Show the drums in Finder");
         juce::Component::SafePointer<DrumPanel> safe (this);
-        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&target), [safe, files] (int id)
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&target), [safe, files, places] (int id)
         {
             if (safe == nullptr || id == 0) return;
-            if (id > 0) { safe->load (files[id - 1]); return; }
-            safe->chooser = std::make_unique<juce::FileChooser> ("Load a drum", pt::drumfile::folder(), juce::String ("*") + pt::drumfile::kExtension);
-            safe->chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [safe] (const juce::FileChooser& fc)
-            {
-                if (safe != nullptr && fc.getResult() != juce::File()) safe->load (fc.getResult());
-            });
+            if (id >= 1000)     safe->load (files[id - 1000]);
+            else if (id >= 100) safe->moveTo (places[id - 100]);
+            else if (id == 3)   safe->askForFolder();
+            else if (id == 2)   { const auto f = safe->proc.laneDrumFile (safe->lane()); if (f.existsAsFile()) f.revealToUser(); else { pt::drumfile::folder().createDirectory(); pt::drumfile::folder().startAsProcess(); } }
+            else                safe->browse();
         });
     }
 
-    // The drums in the user's folder as menu items, numbered from firstId. The one in use is ticked.
+    // The user's drums as menu items, numbered from firstId, with a submenu for every folder. The one in use is ticked.
     static juce::Array<juce::File> addDrums (juce::PopupMenu& m, const PIGTrackerAudioProcessor& p, int laneIndex, int firstId)
     {
-        const auto files = PIGTrackerAudioProcessor::drumFiles (pt::drumfile::folder());
-        const auto& ln = p.lane (laneIndex);
-        for (int i = 0; i < files.size(); ++i)
-            m.addItem (firstId + i, files[i].getFileNameWithoutExtension(), true, ln.drum != nullptr && ln.drum->file == files[i]);
+        juce::Array<juce::File> files;
+        addFolder (m, pt::drumfile::folder(), p.laneDrumFile (laneIndex), firstId, files, 0);
         if (files.isEmpty()) m.addItem (firstId + 9999, "No drums in " + pt::drumfile::folder().getFullPathName(), false);
         return files;
+    }
+
+    // The folders a drum can be moved to, the same way.
+    static juce::Array<juce::File> addPlaces (juce::PopupMenu& m, const juce::File& now, int firstId)
+    {
+        const auto home = pt::drumfile::folder();
+        juce::Array<juce::File> places { home };
+        m.addItem (firstId, "No folder", now != home, now == home);
+        std::function<void (const juce::File&, int)> add = [&] (const juce::File& in, int depth)
+        {
+            for (const auto& f : pt::drumfile::folders (in))
+            {
+                if (places.size() >= 800) return;
+                m.addItem (firstId + places.size(), f.getRelativePathFrom (home).replace ("/", " / "), now != f, now == f);
+                places.add (f);
+                if (depth + 1 < pt::drumfile::kDepth) add (f, depth + 1);
+            }
+        };
+        add (home, 0);
+        return places;
     }
 
     void paint (juce::Graphics& g) override
@@ -202,6 +296,7 @@ public:
         strength.setBounds (kind.getRight() + 74, 62, 90, 26);
         makeIt.setBounds (strength.getRight() + 12, 62, 100, 26);
         stop.setBounds (right.getX() + 420, 62, 60, 26);
+        softHit.setBounds (right.getX(), 96, 160, 26); noSoft.setBounds (softHit.getRight() + 74 + 90 + 12, 96, 26, 26); softStrength.setBounds (strength.getX(), 96, 90, 26);
         auto lay = [this] (juce::Rectangle<int> row, int from, int to)
         {
             row.removeFromTop (18);
@@ -222,20 +317,123 @@ public:
         for (auto* s : switches) s->setBounds (second.removeFromLeft (each).withHeight (24));
     }
 
-    bool isInterestedInFileDrag (const juce::StringArray& f) override { return f.size() == 1 && pt::drumfile::isDrum (juce::File (f[0])); }
+    bool isInterestedInFileDrag (const juce::StringArray& f) override { return f.size() == 1 && (pt::drumfile::isDrum (juce::File (f[0])) || (softHit.isVisible() && juce::File (f[0]).hasFileExtension ("wav;aif;aiff;flac;it"))); }
     void fileDragEnter (const juce::StringArray&, int, int) override { dropHover = true; repaint(); }
     void fileDragExit (const juce::StringArray&) override { dropHover = false; repaint(); }
-    void filesDropped (const juce::StringArray& f, int, int) override { dropHover = false; load (juce::File (f[0])); }
+    void filesDropped (const juce::StringArray& f, int, int) override { dropHover = false; repaint(); const juce::File x (f[0]); if (pt::drumfile::isDrum (x)) load (x); else loadSoft (x); }
+
+    // The samples of a tracker song as a menu. Returns what went wrong, or nothing; then takes the number of the one chosen.
+    static juce::String askForTrackerSample (PIGTrackerAudioProcessor& p, const juce::File& f, const juce::String& question, juce::Component& target, std::function<void (int)> then)
+    {
+        juce::String error;
+        const auto samples = p.trackerSamples (f, error);
+        if (samples.empty()) return error;
+        juce::PopupMenu m;
+        m.addSectionHeader (f.getFileName() + ": " + question);
+        for (const auto& s : samples)
+        {
+            auto text = juce::String (s.number).paddedLeft ('0', 2) + "  " + s.name;
+            if (s.problem.isNotEmpty()) text << "  (" << s.problem << ")";
+            else text << "    " << juce::String (s.seconds, 2) << " s" << (s.hits > 0 ? ", " + juce::String (s.hits) + (s.hits == 1 ? " hit" : " hits") : juce::String (", not used"));
+            m.addItem (s.number, text, s.problem.isEmpty());
+        }
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&target), [then] (int id) { if (id > 0) then (id); });
+        return error;
+    }
+
+    void loadSoft (const juce::File& f, int number = 0)
+    {
+        if (f.hasFileExtension ("it") && number == 0)
+        {
+            juce::Component::SafePointer<DrumPanel> safe (this);
+            const auto error = askForTrackerSample (proc, f, "which one is the soft hit?", softHit, [safe, f] (int id) { if (safe != nullptr) safe->loadSoft (f, id); });
+            if (error.isNotEmpty() && onMessage) onMessage (error);
+            return;
+        }
+        const bool ok = proc.setSoftSample (lane(), f, number);
+        if (onMessage) onMessage (ok ? juce::String() : "Couldn't read " + f.getFileName());
+        if (ok) forget();
+        if (ok) softStrength.setValue (proc.likelySoftStrength (lane(), (int) strength.getValue()), juce::dontSendNotification);
+        layMaker(); repaint();
+    }
+
+    void moveTo (const juce::File& folder)
+    {
+        const auto error = proc.moveLaneDrum (lane(), folder);
+        if (onMessage) onMessage (error.isNotEmpty() ? error : proc.lane (lane()).drum->name + " is now in " + folder.getFileName());
+    }
+
+    void askForFolder()
+    {
+        auto* window = findParentComponentOfClass<juce::AudioProcessorEditor>();
+        if (window == nullptr) return;
+        juce::Component::SafePointer<DrumPanel> safe (this);
+        ask = std::make_unique<Question> ("Name of the new folder for " + proc.lane (lane()).name, "Move it there", [safe] (const juce::String& typed)
+        {
+            if (safe == nullptr) return;
+            const auto n = juce::File::createLegalFileName (typed).trim().trimCharactersAtStart (".");
+            if (n.isNotEmpty()) safe->moveTo (pt::drumfile::folder().getChildFile (n));
+        });
+        window->addAndMakeVisible (*ask);
+        ask->setBounds (window->getLocalBounds());
+        ask->start();
+    }
 
 private:
+    static bool addFolder (juce::PopupMenu& m, const juce::File& f, const juce::File& now, int firstId, juce::Array<juce::File>& files, int depth)
+    {
+        bool ticked = false;
+        if (depth < pt::drumfile::kDepth)
+            for (const auto& sub : pt::drumfile::folders (f))
+            {
+                juce::PopupMenu inside;
+                const int before = files.size();
+                const bool here = addFolder (inside, sub, now, firstId, files, depth + 1);
+                if (files.size() > before) m.addSubMenu (sub.getFileName(), inside, true, nullptr, here);          // empty ones only show under "Move to"
+                ticked = ticked || here;
+            }
+        const auto loose = pt::drumfile::in (f);
+        if (m.getNumItems() > 0 && ! loose.isEmpty()) m.addSeparator();
+        for (const auto& d : loose)
+        {
+            m.addItem (firstId + files.size(), d.getFileNameWithoutExtension(), true, d == now);
+            ticked = ticked || d == now;
+            files.add (d);
+        }
+        return ticked;
+    }
+
+    void browse()
+    {
+        juce::Component::SafePointer<DrumPanel> safe (this);
+        chooser = std::make_unique<juce::FileChooser> ("Load a drum", pt::drumfile::folder(), juce::String ("*") + pt::drumfile::kExtension);
+        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [safe] (const juce::FileChooser& fc)
+        {
+            if (safe != nullptr && fc.getResult() != juce::File()) safe->load (fc.getResult());
+        });
+    }
+
+    void forget() { if (making.what == pt::DrumMaker::State::Failed) { proc.cancelLaneDrum (lane()); making = proc.makerState (lane()); } }          // what went wrong last time
+
+    void browseSoft()
+    {
+        juce::Component::SafePointer<DrumPanel> safe (this);
+        const auto* s = proc.lane (lane()).sample.get();
+        chooser = std::make_unique<juce::FileChooser> ("Choose a soft hit of the same hat or cymbal", s != nullptr && s->file.existsAsFile() ? s->file.getParentDirectory() : juce::File(), "*.wav;*.aif;*.aiff;*.flac;*.it");
+        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [safe] (const juce::FileChooser& fc)
+        {
+            if (safe != nullptr && fc.getResult() != juce::File()) safe->loadSoft (fc.getResult());
+        });
+    }
+
     static constexpr int kRow = 138, kSwitches = 32, kLeft = 216;
 
     PIGTrackerAudioProcessor& proc;
     juce::TextButton prev { "<" }, next { ">" }, name, soft { "Soft" }, medium { "Medium" }, hard { "Hard" },
                      reset { "As made" }, save { "Save as..." }, more { "More" }, choose { "Choose a drum..." },
-                     makeIt { "Make a drum" }, stop { "Stop" }, compare;
+                     makeIt { "Make a drum" }, stop { "Stop" }, compare, softHit, noSoft { "x" };
     juce::ComboBox kind;
-    juce::Slider strength;
+    juce::Slider strength, softStrength;
     pt::DrumMaker::State making;
     juce::uint32 shownSample = 0;
     juce::OwnedArray<juce::Slider> knobs;
@@ -243,6 +441,7 @@ private:
     juce::OwnedArray<juce::AudioProcessorValueTreeState::SliderAttachment> knobA;
     juce::OwnedArray<juce::AudioProcessorValueTreeState::ButtonAttachment> switchA;
     std::unique_ptr<juce::FileChooser> chooser;
+    std::unique_ptr<Question> ask;
     int shownLane = -1;
     bool attached = false, dropHover = false;
 
@@ -255,6 +454,10 @@ private:
         const bool here = proc.lane (lane()).playingDrum() == nullptr && pt::DrumMaker::available();
         for (auto* c : std::initializer_list<juce::Component*> { &kind, &strength, &makeIt }) c->setVisible (here && ! working());
         stop.setVisible (here && working());
+        const auto* s = proc.softSample (lane());
+        const bool hat = here && ! working() && pt::DrumMaker::isHat (kind.getSelectedId() - 1);
+        softHit.setVisible (hat); noSoft.setVisible (hat && s != nullptr); softStrength.setVisible (hat && s != nullptr);
+        softHit.setButtonText (s != nullptr ? s->name : juce::String ("Add a soft hit..."));
     }
 
     void paintProgress (juce::Graphics& g, juce::Rectangle<int> r)
@@ -268,14 +471,18 @@ private:
     {
         namespace C = pt::colours;
         const int x = choose.getX();
-        g.setColour (C::dimText);
-        g.drawText (working() ? "This lane plays its sample until the drum is ready." : pt::DrumMaker::available() ? "This lane plays a sample. Choose a drum with knobs, or make one from the sample:" : "This lane plays a sample. Choose a drum to shape it with knobs.",
+        const bool failed = ! working() && making.what == pt::DrumMaker::State::Failed && pt::DrumMaker::available(), hat = softHit.isVisible();
+        g.setColour (failed && hat ? juce::Colours::orangered : C::dimText);
+        g.drawText (failed && hat ? making.text : working() ? "This lane plays its sample until the drum is ready." : pt::DrumMaker::available() ? "This lane plays a sample. Choose a drum with knobs, or make one from the sample:" : "This lane plays a sample. Choose a drum to shape it with knobs.",
                     choose.getRight() + 12, choose.getY(), 620, choose.getHeight(), juce::Justification::centredLeft);
         if (! pt::DrumMaker::available()) return;
         if (! working())
         {
+            g.setColour (C::dimText);
             g.drawText ("struck at", kind.getRight() + 8, kind.getY(), 62, kind.getHeight(), juce::Justification::centred);
-            if (making.what == pt::DrumMaker::State::Failed)
+            if (noSoft.isVisible()) g.drawText ("struck at", softHit.getRight() + 8, softHit.getY(), 62, softHit.getHeight(), juce::Justification::centred);
+            else if (hat) g.drawText ("Optional. Soft hits then sound like the real ones", softHit.getRight() + 12, softHit.getY(), 420, softHit.getHeight(), juce::Justification::centredLeft);
+            if (failed && ! hat)
             {
                 g.setColour (juce::Colours::orangered);
                 g.drawFittedText (making.text, x, 94, getWidth() - x - 12, 34, juce::Justification::topLeft, 2);
@@ -333,7 +540,8 @@ private:
     {
         const auto& ln = proc.lane (lane());
         if (ln.drum == nullptr) return;
-        const auto dir = ln.drum->file.existsAsFile() ? ln.drum->file.getParentDirectory() : pt::drumfile::folder();
+        const auto now = proc.laneDrumFile (lane());
+        const auto dir = now.existsAsFile() ? now.getParentDirectory() : pt::drumfile::folderFor (ln.drum->kind);
         chooser = std::make_unique<juce::FileChooser> ("Save this drum", dir.getNonexistentChildFile (ln.name, pt::drumfile::kExtension, false),
                                                        juce::String ("*") + pt::drumfile::kExtension);
         juce::Component::SafePointer<DrumPanel> safe (this);

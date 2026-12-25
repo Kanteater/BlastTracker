@@ -4,6 +4,7 @@
 #include "PluginProcessor.h"
 #include "StepView.h"
 #include "TrackerView.h"
+#include "PianoRollView.h"
 #include "OrderList.h"
 #include "DrumPanel.h"
 
@@ -36,6 +37,7 @@ private:
 
     void showMenu();
     void load (const juce::File& f);
+    void showTrackerSamples (const juce::File& f);   // a tracker file: which of its samples?
     void paintOverChildren (juce::Graphics&) override;
     void fileDragEnter (const juce::StringArray&, int, int) override { dropHover = true; repaint(); }
     void fileDragExit (const juce::StringArray&) override { dropHover = false; repaint(); }
@@ -54,6 +56,8 @@ public:
 private:
     PIGTrackerAudioProcessor& proc;
     juce::LookAndFeel_V4 lnf;
+    bool playKeyHeld = false;          // the backslash key
+    juce::uint32 playKeyAt = 0;
 
     juce::TextButton playButton { "Play" };
     juce::ToggleButton syncButton { "Sync to host" };
@@ -78,11 +82,13 @@ private:
     juce::Label patLabel { {}, "Pattern" }, octLabel { {}, "Octave" }, skipLabel { {}, "Skip" };
     juce::Slider patSlider, octSlider, skipSlider;
     juce::TextButton newPatButton { "New" }, clonePatButton { "Clone" };
-    juce::TextButton stepTab { "Step" }, trackerTab { "Tracker" };
+    juce::TextButton undoButton { "Undo" }, redoButton { "Redo" };
+    juce::TextButton stepTab { "Step" }, trackerTab { "Tracker" }, rollTab { "Piano roll" };
     juce::TextButton ordInsButton { "Ins" }, ordDelButton { "Del" }, ordMinusButton { "-" }, ordPlusButton { "+" };
 
     StepView stepView;
     TrackerView trackerView;
+    PianoRollView rollView;
     OrderList orderList;
     juce::OwnedArray<LaneStrip> strips;
     DrumPanel drumPanel;
@@ -93,8 +99,10 @@ private:
 
     void timerCallback() override;
     void refreshPatternControls();
+    void undoRedo (bool redo);
     void updatePageLabel();
     void setViewMode (int mode);
+    void openRoll (int row, int lane);   // the piano roll at this place
     void refreshEntrySettings();
     void selectLane (int lane);
     void fitPanel (int heightBefore);

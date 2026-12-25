@@ -37,7 +37,7 @@ namespace
 LaneStrip::LaneStrip (PIGTrackerAudioProcessor& p, int laneIndex) : proc (p), lane (laneIndex)
 {
     addAndMakeVisible (nameButton);
-    nameButton.setTooltip ("Click to load a drum or a sample, or drop a file here");
+    nameButton.setTooltip ("Click to load a drum or a sample, or drop a file here. Tracker files (.it) work too");
     nameButton.onClick = [this] { showMenu(); };
 
     setupKnob (vol, "Volume");
@@ -91,7 +91,7 @@ void LaneStrip::resized()
 
 bool LaneStrip::isInterestedInFileDrag (const juce::StringArray& files)
 {
-    return files.size() == 1 && juce::File (files[0]).hasFileExtension ("wav;aif;aiff;flac;blastdrum");
+    return files.size() == 1 && juce::File (files[0]).hasFileExtension ("wav;aif;aiff;flac;blastdrum;it");
 }
 
 void LaneStrip::filesDropped (const juce::StringArray& files, int, int)
@@ -102,10 +102,26 @@ void LaneStrip::filesDropped (const juce::StringArray& files, int, int)
 
 void LaneStrip::load (const juce::File& f)
 {
+    if (f.hasFileExtension ("it")) { showTrackerSamples (f); return; }
     const bool ok = pt::drumfile::isDrum (f) ? proc.loadLaneDrum (lane, f) : proc.loadLaneSample (lane, f);
     if (onMessage) onMessage (ok ? juce::String() : "Couldn't read " + f.getFileName());
     refresh();
     if (onSelect) onSelect (lane);
+}
+
+void LaneStrip::showTrackerSamples (const juce::File& f)
+{
+    if (onSelect) onSelect (lane);
+    juce::Component::SafePointer<LaneStrip> safe (this);
+    const auto error = DrumPanel::askForTrackerSample (proc, f, "which sample?", nameButton, [safe, f] (int id)
+    {
+        if (safe == nullptr) return;
+        const bool ok = safe->proc.loadLaneTrackerSample (safe->lane, f, id);
+        if (safe->onMessage) safe->onMessage (ok ? juce::String() : "Couldn't read that sample");
+        safe->refresh();
+        if (safe->onSelect) safe->onSelect (safe->lane);
+    });
+    if (onMessage) onMessage (error);
 }
 
 void LaneStrip::tick()
@@ -153,7 +169,7 @@ void LaneStrip::showMenu()
         const auto start = (cur.sample && cur.sample->file.existsAsFile()) ? cur.sample->file.getParentDirectory()
                                                                           : defaultSampleFolder();
         safe->chooser = std::make_unique<juce::FileChooser> ("Load a sample for lane " + juce::String (safe->lane + 1),
-                                                             start, "*.wav;*.aif;*.aiff;*.flac");
+                                                             start, "*.wav;*.aif;*.aiff;*.flac;*.it");
         safe->chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                                     [safe] (const juce::FileChooser& fc)
         {
@@ -166,7 +182,7 @@ void LaneStrip::showMenu()
 
 //==============================================================================
 PIGTrackerAudioProcessorEditor::PIGTrackerAudioProcessorEditor (PIGTrackerAudioProcessor& p)
-    : AudioProcessorEditor (&p), proc (p), stepView (p), trackerView (p), orderList (p), drumPanel (p)
+    : AudioProcessorEditor (&p), proc (p), stepView (p), trackerView (p), rollView (p), orderList (p), drumPanel (p)
 {
     lnf.setColourScheme ({ 0xff24201d, 0xff181614, 0xff24201d, 0xff5a3f36, 0xffd8d0c4, 0xffd8a04a,
                            0xffffffff, 0xff34302c, 0xffd8d0c4 });
@@ -177,7 +193,7 @@ PIGTrackerAudioProcessorEditor::PIGTrackerAudioProcessorEditor (PIGTrackerAudioP
 
     playButton.setClickingTogglesState (true);
     playButton.setColour (juce::TextButton::buttonOnColourId, C::barRow.brighter (0.3f));
-    playButton.setTooltip ("Play/stop in free mode (when Sync is off)");
+    playButton.setTooltip ("Play from the top, or stop, when Sync is off. Keys: \\ goes on from where it stopped, Shift+\\ starts from the top");
     playA = std::make_unique<BA> (proc.params, "play", playButton);
     syncA = std::make_unique<BA> (proc.params, "sync", syncButton);
     syncButton.setTooltip ("On: follow the host's tempo, play/stop and position. Off: use our own BPM and Play.");
@@ -227,8 +243,13 @@ PIGTrackerAudioProcessorEditor::PIGTrackerAudioProcessorEditor (PIGTrackerAudioP
     newPatButton.onClick   = [this] { proc.newPattern(); refreshPatternControls(); };
     clonePatButton.onClick = [this] { proc.clonePattern(); refreshPatternControls(); };
 
+    undoButton.setTooltip ("Undo the last change to the notes, the grid or the order list (Cmd+Z)");
+    redoButton.setTooltip ("Do it again (Cmd+Shift+Z)");
+    undoButton.onClick = [this] { undoRedo (false); };
+    redoButton.onClick = [this] { undoRedo (true); };
+
     // Views
-    for (auto* b : { &stepTab, &trackerTab })
+    for (auto* b : { &stepTab, &trackerTab, &rollTab })
     {
         b->setClickingTogglesState (true);
         b->setRadioGroupId (1);
@@ -236,6 +257,8 @@ PIGTrackerAudioProcessorEditor::PIGTrackerAudioProcessorEditor (PIGTrackerAudioP
     }
     stepTab.onClick    = [this] { if (stepTab.getToggleState())    setViewMode (0); };
     trackerTab.onClick = [this] { if (trackerTab.getToggleState()) setViewMode (1); };
+    rollTab.onClick    = [this] { if (rollTab.getToggleState())    setViewMode (2); };
+    stepView.onManyNotes = trackerView.onManyNotes = [this] (int row, int lane) { openRoll (row, lane); };
 
     // Tracker note entry
     setupIncDec (octSlider, 0, 9);
@@ -267,7 +290,7 @@ PIGTrackerAudioProcessorEditor::PIGTrackerAudioProcessorEditor (PIGTrackerAudioP
     nextPage.onClick = [this] { stepView.follow = false; followButton.setToggleState (false, juce::dontSendNotification); stepView.setPage (stepView.getPage() + 1); };
     followButton.setToggleState (true, juce::dontSendNotification);
     followButton.setTooltip ("Turn the page with the playhead");
-    followButton.onClick = [this] { stepView.follow = trackerView.follow = followButton.getToggleState(); };
+    followButton.onClick = [this] { stepView.follow = trackerView.follow = rollView.follow = followButton.getToggleState(); };
     stepView.onPageChanged = [this] { updatePageLabel(); };
 
     for (int b : { 1, 2, 4, 8, 16 }) zoomBox.addItem ("Show " + juce::String (b) + (b == 1 ? " bar" : " bars"), b);
@@ -300,11 +323,11 @@ PIGTrackerAudioProcessorEditor::PIGTrackerAudioProcessorEditor (PIGTrackerAudioP
                                                              &masterSlider, &rpbSlider, &bpbSlider, &lenSlider, &rpbLabel,
                                                              &bpbLabel, &lenLabel, &prevPage, &nextPage, &pageLabel,
                                                              &followButton, &zoomBox, &kitButton, &statusLabel, &stepView,
-                                                             &songModeButton, &patLabel, &patSlider, &newPatButton, &clonePatButton,
-                                                             &stepTab, &trackerTab, &octLabel, &octSlider, &skipLabel, &skipSlider, &drumTab })
+                                                             &songModeButton, &patLabel, &patSlider, &newPatButton, &clonePatButton, &undoButton, &redoButton,
+                                                             &stepTab, &trackerTab, &rollTab, &octLabel, &octSlider, &skipLabel, &skipSlider, &drumTab })
         addAndMakeVisible (c);
     addChildComponent (drumPanel);
-    for (auto* c : std::initializer_list<juce::Component*> { &trackerView, &orderList, &ordInsButton, &ordDelButton,
+    for (auto* c : std::initializer_list<juce::Component*> { &trackerView, &rollView, &orderList, &ordInsButton, &ordDelButton,
                                                              &ordMinusButton, &ordPlusButton })
         addChildComponent (c);
 
@@ -316,6 +339,7 @@ PIGTrackerAudioProcessorEditor::PIGTrackerAudioProcessorEditor (PIGTrackerAudioP
         addAndMakeVisible (strip);
     }
     stepView.onLaneClicked = [this] (int lane) { selectLane (lane); };
+    rollView.onLaneClicked = [this] (int lane) { selectLane (lane); };
 
     // The drum knobs along the bottom
     drumTab.setClickingTogglesState (true);
@@ -335,7 +359,7 @@ PIGTrackerAudioProcessorEditor::PIGTrackerAudioProcessorEditor (PIGTrackerAudioP
     setResizable (true, true);
     panelShown = panelHeight();
     drumPanel.setVisible (proc.panelOpen);
-    setResizeLimits (980, 420 + panelShown, 2600, 1600);
+    setResizeLimits (1040, 420 + panelShown, 2600, 1600);
     setSize (1180, 540 + panelShown);
     setViewMode (proc.viewMode);
     startTimerHz (15);
@@ -353,8 +377,29 @@ bool PIGTrackerAudioProcessorEditor::keyPressed (const juce::KeyPress& key)
     const int code = key.getKeyCode();
     const bool tracker = proc.viewMode == 1;
     const int here = tracker ? trackerView.getCursorRow()
+                   : proc.viewMode == 2 ? (int) rollView.firstRowShown()
                              : stepView.getPage() * stepView.rowsPerPage();   // first row on screen
 
+    if (key.getModifiers().isCommandDown() && (code == 'Z' || code == 'z'))
+    {
+        undoRedo (key.getModifiers().isShiftDown());
+        return true;
+    }
+    // Start and stop on one key. It goes on from where it stopped; with Shift from the top, like the Play button. No view uses it, Return would also press whatever
+    // button was clicked last, and the space bar is the DAW's. With Sync on the DAW does the playing.
+    if ((key.getTextCharacter() == '\\' || key.getTextCharacter() == '|') && ! key.getModifiers().isCommandDown() && ! key.getModifiers().isCtrlDown() && ! key.getModifiers().isAltDown())
+    {
+        if (proc.params.getRawParameterValue ("sync")->load() > 0.5f) return false;
+        const auto now = juce::Time::getMillisecondCounter();
+        const bool repeating = playKeyHeld && now - playKeyAt < 1000 && juce::KeyPress::isKeyCurrentlyDown (code);          // held down
+        playKeyHeld = true; playKeyAt = now;
+        if (repeating) return true;
+        auto* prm = proc.params.getParameter ("play");
+        if (prm->getValue() > 0.5f)                proc.stopPlayback();
+        else if (key.getModifiers().isShiftDown()) prm->setValueNotifyingHost (1.0f);
+        else                                       proc.resumePlayback();
+        return true;
+    }
     if (code == juce::KeyPress::F5Key) { proc.playSongFromTop(); return true; }
     if (code == juce::KeyPress::F6Key) { proc.playPatternFrom (0); return true; }
     if (code == juce::KeyPress::F7Key) { proc.playFromRow (here); return true; }
@@ -368,24 +413,32 @@ bool PIGTrackerAudioProcessorEditor::keyPressed (const juce::KeyPress& key)
             proc.stopPlayback();
         else
         {
+            proc.forgetPosition();
             trackerView.cursorToTop();
             stepView.setPage (0);
+            rollView.showAt (0, proc.selectedLane);
         }
         return true;
     }
     return false;
 }
 
+void PIGTrackerAudioProcessorEditor::undoRedo (bool redo)
+{
+    if (redo ? proc.redo() : proc.undo()) refreshPatternControls();
+}
+
 void PIGTrackerAudioProcessorEditor::setViewMode (int mode)
 {
     proc.viewMode = mode;
-    const bool tracker = mode == 1;
-    (tracker ? trackerTab : stepTab).setToggleState (true, juce::dontSendNotification);
+    const bool tracker = mode == 1, step = mode == 0;
+    (step ? stepTab : tracker ? trackerTab : rollTab).setToggleState (true, juce::dontSendNotification);
 
-    stepView.setVisible (! tracker);
-    for (auto* s : strips) s->setVisible (! tracker);
+    stepView.setVisible (step);
+    rollView.setVisible (mode == 2);
+    for (auto* s : strips) s->setVisible (step);
     for (auto* c : std::initializer_list<juce::Component*> { &prevPage, &nextPage, &pageLabel, &zoomBox })
-        c->setVisible (! tracker);
+        c->setVisible (step);
 
     for (auto* c : std::initializer_list<juce::Component*> { &trackerView, &orderList, &ordInsButton, &ordDelButton,
                                                              &ordMinusButton, &ordPlusButton, &octLabel, &octSlider,
@@ -395,6 +448,14 @@ void PIGTrackerAudioProcessorEditor::setViewMode (int mode)
     resized();
     repaint();
     if (tracker && isShowing()) trackerView.grabKeyboardFocus();
+    if (mode == 2 && isShowing()) rollView.grabKeyboardFocus();
+}
+
+void PIGTrackerAudioProcessorEditor::openRoll (int row, int lane)
+{
+    selectLane (lane);
+    setViewMode (2);
+    rollView.showAt (row, lane);
 }
 
 // The window grows and shrinks with the panel, so the grid keeps its size.
@@ -404,7 +465,7 @@ void PIGTrackerAudioProcessorEditor::fitPanel (int heightBefore)
     panelShown = panelHeight();
     drumPanel.setVisible (proc.panelOpen);
     drumPanel.refresh();
-    setResizeLimits (980, 420 + panelShown, 2600, 1600);
+    setResizeLimits (1040, 420 + panelShown, 2600, 1600);
     setSize (getWidth(), juce::jmax (420, grid) + panelShown);
     resized();
     repaint();
@@ -417,6 +478,7 @@ void PIGTrackerAudioProcessorEditor::selectLane (int lane)
     proc.selectedLane = lane;
     drumPanel.refresh();
     for (auto* s : strips) s->repaint();
+    rollView.repaint();
 }
 
 void PIGTrackerAudioProcessorEditor::refreshEntrySettings()
@@ -433,6 +495,7 @@ void PIGTrackerAudioProcessorEditor::refreshPatternControls()
     newPatButton.setEnabled ((int) proc.song().patterns.size() < pt::kMaxPatterns);
     clonePatButton.setEnabled ((int) proc.song().patterns.size() < pt::kMaxPatterns);
     trackerView.repaint();
+    rollView.refresh();
     orderList.repaint();
     rpbSlider.setValue (pat.rowsPerBeat, juce::dontSendNotification);
     bpbSlider.setValue (pat.beatsPerBar, juce::dontSendNotification);
@@ -457,15 +520,19 @@ void PIGTrackerAudioProcessorEditor::updatePageLabel()
 
 void PIGTrackerAudioProcessorEditor::timerCallback()
 {
+    if (playKeyHeld && ! juce::KeyPress::isKeyCurrentlyDown ('\\') && ! juce::KeyPress::isKeyCurrentlyDown ('|')) playKeyHeld = false;
     const bool sync = syncButton.getToggleState();
     playButton.setEnabled (! sync);
     bpmSlider.setEnabled (! sync);
     bpmLabel.setText (sync ? "Host " + juce::String (proc.shownBpm.load(), 1) + " BPM" : juce::String(),
                       juce::dontSendNotification);
 
+    undoButton.setEnabled (proc.canUndo());
+    redoButton.setEnabled (proc.canRedo());
+
     const int row = proc.playRow.load();
     const auto& pat = proc.pattern();
-    posLabel.setText (row < 0 ? "Stopped"
+    posLabel.setText (row < 0 ? (! sync && proc.resumeRow() > 0 ? "Stopped at row " + juce::String (proc.resumeRow()).paddedLeft ('0', 2) : juce::String ("Stopped"))
                               : "Row " + juce::String (row).paddedLeft ('0', 2) + "/" + juce::String (pat.rows)
                                   + "  Bar " + juce::String (row / pat.rowsPerBar() + 1)
                                   + " Beat " + juce::String ((row % pat.rowsPerBar()) / pat.rowsPerBeat + 1),
@@ -559,6 +626,7 @@ void PIGTrackerAudioProcessorEditor::resized()
     auto row3 = top.removeFromTop (30);
     stepTab.setBounds (row3.removeFromLeft (70).reduced (0, 2));
     trackerTab.setBounds (row3.removeFromLeft (70).reduced (0, 2));
+    rollTab.setBounds (row3.removeFromLeft (80).reduced (0, 2));
     row3.removeFromLeft (8);
     patLabel.setBounds (row3.removeFromLeft (60));
     patSlider.setBounds (row3.removeFromLeft (90).reduced (0, 2));
@@ -567,6 +635,9 @@ void PIGTrackerAudioProcessorEditor::resized()
     row3.removeFromLeft (4);
     clonePatButton.setBounds (row3.removeFromLeft (60).reduced (0, 2));
     row3.removeFromLeft (8);
+    undoButton.setBounds (row3.removeFromLeft (52).reduced (0, 2));
+    row3.removeFromLeft (4);
+    redoButton.setBounds (row3.removeFromLeft (52).reduced (0, 2));
     octLabel.setBounds (row3.removeFromLeft (60));
     octSlider.setBounds (row3.removeFromLeft (80).reduced (0, 2));
     skipLabel.setBounds (row3.removeFromLeft (45));
@@ -589,6 +660,8 @@ void PIGTrackerAudioProcessorEditor::resized()
         ordPlusButton.setBounds (b2.reduced (1));
         trackerView.setBounds (t.withTrimmedLeft (6).withTrimmedRight (6));
     }
+
+    rollView.setBounds (r.withTrimmedLeft (6).withTrimmedRight (6));
 
     // Step view: lane strips on the left, grid on the right.
     auto left = r.removeFromLeft (kStripW);

@@ -2,7 +2,8 @@
 
 // The step sequencer grid: lanes as rows, one column per tracker row.
 // One page shows one bar. Click = toggle a hit, drag up/down = volume,
-// right-click = note delay / retrigger menu.
+// right-click = note delay / retrigger menu. Notes off the grid sit slightly left
+// or right of their cell, and a cell with more than one note shows how many.
 
 #include <JuceHeader.h>
 #include "PluginProcessor.h"
@@ -17,6 +18,7 @@ public:
 
     std::function<void()> onPageChanged;
     std::function<void (int)> onLaneClicked;
+    std::function<void (int, int)> onManyNotes;   // double click on a cell with more than one note: row, lane
     bool follow = true;
 
     int rowsPerPage() const { return proc.pattern().rowsPerBar() * juce::jmax (1, proc.barsVisible); }
@@ -64,22 +66,25 @@ public:
             }
         }
 
-        // Cells
+        // Cells: first the grid, then the hits, which can reach into the cell before
         for (int l = 0; l < proc.numLanes(); ++l)
-        {
-            const auto laneCol = proc.lane (l).colour;
             for (int c = 0; c < cols; ++c)
             {
                 const int row = first + c;
+                g.setColour (row >= pat.rows ? C::outside : C::rowShade (row, pat.rowsPerBeat, pat.rowsPerBar()));
+                g.fillRect (cellRect (l, c, colW, lh));
+            }
+        for (int l = 0; l < proc.numLanes(); ++l)
+        {
+            const auto laneCol = proc.lane (l).colour;
+            for (int c = 0; c < cols && first + c < pat.rows; ++c)
+            {
+                const int row = first + c;
                 auto cell = cellRect (l, c, colW, lh);
-                if (row >= pat.rows) { g.setColour (C::outside); g.fillRect (cell); continue; }
-
-                g.setColour (C::rowShade (row, pat.rowsPerBeat, pat.rowsPerBar()));
-                g.fillRect (cell);
-
                 const auto& cl = pat.at (row, l);
                 if (cl.hasHit() || pat.isRetrigContinuation (row, l)) drawHit (g, pat, row, l, cell, laneCol, speed);
                 else if (cl.isCutOrOff()) drawCutOff (g, cl, cell, laneCol, speed);
+                if (pat.notesAt (row, l) > 1) drawCount (g, pat.notesAt (row, l), cell);
 
                 if (dragging && row == dragRow && l == dragLane)
                 {
@@ -111,6 +116,8 @@ public:
         if (e.mods.isPopupMenu()) { showCellMenu (row, l); return; }
 
         const auto& cl = proc.pattern().at (row, l);
+        if (e.getNumberOfClicks() > 1 && proc.pattern().notesAt (row, l) > 1 && onManyNotes) { onManyNotes (row, l); return; }
+        proc.beginGesture();          // one drag is one step to undo
         dragRow = row; dragLane = l; dragStartY = e.position.y;
         dragged = false;
         if (cl.hasHit())
@@ -147,6 +154,7 @@ public:
     {
         if (dragging && removeOnClick && ! dragged)
             proc.editCell (dragRow, dragLane, [] (pt::Cell& c) { c.clear(); });
+        if (dragging) proc.endGesture();
         dragging = false;
         repaint();
     }
@@ -187,36 +195,39 @@ private:
     {
         const auto& cl = pat.at (row, lane);
         const auto inner = cell.reduced (juce::jmin (2.0f, cell.getWidth() * 0.08f), 2.0f);
-        const float tickW = inner.getWidth() / (float) speed;
         auto heightFor = [&] (int vol) { return juce::jmax (3.0f, inner.getHeight() * (float) vol / 64.0f); };
 
         // Faint outline of the whole cell so delayed hits still read as "this row".
         g.setColour (col.withAlpha (cl.hasHit() ? 0.25f : 0.12f));
         g.drawRect (inner, 1.0f);
 
-        // Collect the ticks that sound in this row.
-        int ticks[32], vols[32], n = 0;
-        for (int t = 0; t < speed && n < 32; ++t)
+        // Collect what sounds in this row, in order of time.
+        struct Hit { float at; int vol; bool other; };       // other: shares the cell with the main note
+        std::array<Hit, 64> hits; int n = 0;
+        pt::eventsOfRow (pat, row, lane, speed, -1.0e9, 1.0e9, [&] (double time, const pt::TickEvent& ev, int, int extra)
         {
-            const auto ev = pt::eventAt (pat, row, lane, t, speed);
-            if (ev.kind == pt::TickEvent::Note) { ticks[n] = t; vols[n] = ev.vol; ++n; }
-        }
-        const bool striped = n > 1 || ! cl.hasHit();
-        for (int i = 0; i < n; ++i)
+            if (ev.kind == pt::TickEvent::Note && n < (int) hits.size()) hits[(size_t) n++] = { (float) (time - row), ev.vol, extra > 0 };
+        });
+        std::sort (hits.begin(), hits.begin() + n, [] (const Hit& a, const Hit& b) { return a.at < b.at; });
+        for (int i = 0, roll = 0; i < n; ++i)
         {
-            const float x0 = inner.getX() + ticks[i] * tickW;
-            const float x1 = inner.getX() + (i + 1 < n ? ticks[i + 1] : speed) * tickW;
-            const float h = heightFor (vols[i]);
-            g.setColour (striped && i % 2 == 1 ? col.darker (0.8f) : col);
-            if (! cl.hasHit()) g.setColour (i % 2 == 0 ? col.withAlpha (0.75f) : col.darker (0.8f));
+            const float x0 = inner.getX() + hits[(size_t) i].at * inner.getWidth();
+            const float x1 = juce::jmax (x0 + 1.0f, inner.getX() + (i + 1 < n ? hits[(size_t) i + 1].at : juce::jmax (1.0f, hits[(size_t) i].at + 0.1f)) * inner.getWidth());
+            const float h = heightFor (hits[(size_t) i].vol);
+            if (hits[(size_t) i].other) g.setColour (col.darker (0.45f));
+            else                                                     // a roll is striped
+            {
+                g.setColour (roll % 2 == 1 ? col.darker (0.8f) : cl.hasHit() ? col : col.withAlpha (0.75f));
+                ++roll;
+            }
             g.fillRect (juce::Rectangle<float> (x0, inner.getBottom() - h, x1 - x0, h));
         }
 
-        const int start = cl.hasHit() ? juce::jmin (cl.delayTicks(), speed) : 0;
-        if (start > 0)
+        const float start = cl.hasHit() ? (float) cl.offset (speed) : 0.0f;
+        if (start != 0.0f && start < 1.0f)
         {
-            // Note delay marker: a small white triangle at the point the note starts.
-            const float x = inner.getX() + start * tickW;
+            // Off the grid: a small white triangle at the point the note starts.
+            const float x = inner.getX() + start * inner.getWidth();
             const float w = juce::jlimit (2.0f, 4.0f, cell.getWidth() * 0.25f);
             juce::Path tri;
             tri.addTriangle (x - w, inner.getY(), x + w, inner.getY(), x, inner.getY() + 1.5f * w);
@@ -226,11 +237,23 @@ private:
         }
     }
 
+    // More than one note in this cell: how many, in the top right corner.
+    static void drawCount (juce::Graphics& g, int n, juce::Rectangle<float> cell)
+    {
+        const float w = juce::jmin (13.0f, cell.getWidth());
+        const auto r = juce::Rectangle<float> (cell.getRight() - w, cell.getY(), w, 13.0f);
+        g.setColour (juce::Colours::white);
+        g.fillRect (r);
+        g.setColour (juce::Colours::black);
+        g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
+        g.drawText (juce::String (n), r, juce::Justification::centred, false);
+    }
+
     // Note cut (^^^) / note off (===): a short bar where the sound stops.
     static void drawCutOff (juce::Graphics& g, const pt::Cell& cl, juce::Rectangle<float> cell, juce::Colour col, int speed)
     {
         const auto inner = cell.reduced (juce::jmin (2.0f, cell.getWidth() * 0.08f), 2.0f);
-        const float x = inner.getX() + inner.getWidth() * (float) juce::jmin (cl.delayTicks(), speed) / (float) speed;
+        const float x = inner.getX() + inner.getWidth() * (float) juce::jmin (cl.offset (speed), 0.95);
         g.setColour (col.withAlpha (0.8f));
         const float y = inner.getCentreY();
         g.fillRect (juce::Rectangle<float> (x, y - 1.0f, inner.getRight() - x, 2.0f));
@@ -246,7 +269,7 @@ private:
         juce::PopupMenu delay, retrig, menu;
         for (int d = 0; d < speed; ++d)
             delay.addItem (100 + d, d == 0 ? juce::String ("On the row") : juce::String (d) + " of " + juce::String (speed) + " ticks late",
-                           true, cl.hasHit() && cl.retrigTicks() == 0 && cl.delayTicks() == d);
+                           true, cl.hasHit() && cl.retrigTicks() == 0 && cl.delayTicks() == d && cl.nudge == 0.0f);
         retrig.addItem (200, "Off", true, cl.retrigTicks() == 0);
         for (int y = 1; y < speed; ++y)
             retrig.addItem (200 + y, "Every " + juce::String (y) + (y == 1 ? " tick" : " ticks"), true,
@@ -272,7 +295,7 @@ private:
             {
                 if (id == 1) { c.clear(); return; }
                 if (! c.hasHit()) { c.note = pt::kDefaultNote; c.instrument = (uint8_t) (l + 1); c.volume = 64; }
-                if (id >= 100 && id < 200) { c.effect = 0; c.param = 0; c.setDelay (id - 100); }
+                if (id >= 100 && id < 200) { c.effect = 0; c.param = 0; c.nudge = 0; c.setDelay (id - 100); }
                 else if (id >= 200 && id < 300) { c.effect = 0; c.param = 0; c.setRetrig (id - 200, 0); }
                 else if (id >= 300) { c.effect = 0; c.param = 0; c.setRetrig (id - 300, 0x3); }
             });

@@ -26,12 +26,18 @@ sample both happen in the plugin.
 | Feature | What it does | Status |
 |---|---|---|
 | Drop in one sample | One hit is enough. Drop it on a lane, press "Make a drum", and the computer builds a recipe that matches it in the background: about a minute for a short sound, up to five or so for a real snare or a long boom, more when the computer is busy | In the plugin |
-| "What kind of drum is this?" | You pick the behavior it borrows: kick (muffled), open kick, and two kinds of snare (the crack fades on soft hits, or it stays) | In the plugin |
+| "What kind of drum is this?" | You pick the behavior it borrows: kick (muffled), open kick, two kinds of snare (the crack fades on soft hits, or it stays), and open hat or cymbal | In the plugin |
 | "How hard was this hit?" | Where your sample sits in the velocity range, usually about 80%. The engine works out softer *and* harder hits from there | In the plugin |
-| Reads old samples | Spots flat, clipped tops by itself and sets the Clipping knob. The old sample rate is read too, but only in the lab, from the tracker file itself | In the plugin, except the old sample rate |
+| Reads old samples | Spots flat, clipped tops by itself and sets the Clipping knob. The old sample rate is read too, if the sample comes straight from a tracker file | In the plugin |
 | **Drum or sample** | Switch a lane between the finished drum and the sample it came from, to compare them | In the plugin |
-| **Straight from a tracker file** | Drop an .it file on a lane and pick one of its samples | Idea |
-| More drum types | More kinds of snare first, then toms, hats and cymbals | Agreed for snares, Idea for the rest |
+| **Long snares** | A snare that is still loud after 0.8 seconds (less than 30 dB down) is learned from its whole sound, up to 5 seconds, the same check as for kicks. Short snares come out exactly as before. The old limit was there because the fitter lost a real snare's main note when it got 1.5 seconds: a quiet, slow tone shut it out, and now it can't (`apart()` in `research/recipe/fit.py`). The check is `research/recipe/long_check.py`. Known: noisy sounds like the explosion take long (20 minutes or more) and can get the "low end is not quite right" note | Works in the maker, not listened to yet |
+| **Open hats and cymbals** | Made from up to 1000 steady notes and a little noise instead of tones, in about 5 to 15 seconds. Every note gets a slightly different level on every hit. A closed hat in the same choke group cuts it off. Pitch drop, Slide and Square do nothing here and are greyed out. Crashes and rides measure about as close as the hats. From one sample, soft hits only get a little duller | In the plugin |
+| **A soft hit as well** | For open hats and cymbals: add a second sample, a soft hit of the same thing. On soft hits the hiss then dies down and the bell-like ringing stays, the way that cymbal really does it, and everything between is worked out. Best is a hit at most 21 dB quieter than the hard one (what 0 to 100 % spans). With one sample it works as before | In the plugin (the lab version was "a clear improvement") |
+| **How bell-like a soft hit is** | A knob for hats and cymbals made from one sample | Idea |
+| **How open a hat is** | One knob from closed to open, and a pedal that closes slowly instead of a sudden cut | Idea |
+| **Closed hats** | The kick and snare fitter already makes them well (page "First hats"); what's missing is their own entry in the menu, with the behavior measured on three real ones | Idea |
+| **Straight from a tracker file** | Drop an .it file on a lane and pick one of its samples. It plays at the speed the song uses most, and a drum made from it gets the old sample rate on the Crunch knob | In the plugin |
+| More drum types | More kinds of snare, closed hats, then toms (on hold) | Agreed for snares, Idea for the rest |
 | Save and load recipes | Drum files (`.blastdrum`) in `~/dev/BlastTracker Drums`: pick one per lane, drop one in, or save your own version with its knobs. A project keeps its own copy | In the plugin |
 
 ### Main knobs, one set per lane
@@ -91,7 +97,9 @@ sample both happen in the plugin.
 
 ### In the plugin today
 
-- **Two views of one pattern:** a step sequencer and an Impulse Tracker-style view with Schism keys
+- **Drums in folders:** plain folders inside `~/dev/BlastTracker Drums`, shown as submenus. Sort them in Finder, or with "Move ... to" in the drum menu. New drums go to Kicks or Snares if those folders exist
+- **Three views of one pattern:** a step sequencer, an Impulse Tracker-style view with Schism keys, and a piano roll
+- Notes anywhere between the grid lines. Undo and redo for notes, grid, patterns and the order list (Cmd+Z, Cmd+Shift+Z)
 - 8 lanes with volume, pan and velocity sensitivity. Each plays a sample or a drum from the engine
 - A knob panel for the selected lane's drum, with buttons to hear a soft, medium and hard hit
 - Every drum knob can be automated from REAPER. A hit keeps the settings it was struck with
@@ -100,7 +108,7 @@ sample both happen in the plugin.
 - Up to 200 patterns, an order list and song mode
 - Any grid (16ths, 32nds, triplets), and changing it keeps your timing
 - Volume per step, note delay, retrigger, note cut and note off
-- Follows REAPER's tempo and position, or runs on its own. F5 to F8 for play and stop
+- Follows REAPER's tempo and position, or runs on its own. F5 to F8 for play and stop, or `\` for both on one key when Sync is off (it goes on from where it stopped; Shift+`\` starts from the top)
 - MIDI in, with the usual drum notes. The closed hat cuts off the open hat
 - VST3, AU and a standalone app
 
@@ -108,6 +116,7 @@ sample both happen in the plugin.
 
 | Feature | What it does | Status |
 |---|---|---|
+| **Copy and paste** | None today, in any view. Copied notes would keep their exact timing | Idea |
 | **More than 8 lanes** | Patterns already have room for 16, but there's no button to add lanes | Idea |
 | **Take number** | A new performance of the same part, like recording another take | Idea |
 | **Fresh every time** | A switch for jamming: new variation on every play | Idea |
@@ -119,6 +128,26 @@ sample both happen in the plugin.
 | **Count-in** | For practicing and recording | Agreed |
 | **Import .it and MIDI files** | Bring in patterns from old songs or MIDI grooves. Export to .it as well | Agreed |
 | **Starter grooves** | Rock beats from real drummers, plus metal and EDM patterns we make ourselves | Idea |
+
+### The piano roll
+
+Built on 24 December 2026, not judged by you yet. Useful here, and groundwork for BlastTracker II.
+
+- **How it's used:** quick mockups in the tracker, then fine-tuning here.
+- **Two layouts.** *Drums*: one row per lane. *Pitch*: a keyboard for one lane, the others faint behind. Double-click a lane's
+  name in Drums to open it in Pitch.
+- **A note rings out unless you give it an end.** Ring-out: one short block with a round end and three dots (no dots when
+  there's no room, and no tail). Set length: a square bar with a line at its end. Drag the right edge to set an end,
+  double-click to let it ring again. The end is a note off (`===`) in the tracker, and can't go past the lane's next hit.
+- **Mouse:** click = new note, drag = move, right-click = delete, Cmd-drag = select, Shift-click = add to the selection.
+  Alt while dragging turns Snap around.
+- **Keys:** arrows move by a row, Alt+arrows by 1 %, Up and Down change the pitch in Pitch, Q puts notes back on the grid.
+- **Off-grid notes in the other views:** the tracker shows how far off in percent of a step, counted from the nearest line
+  (`-06` = early); that column only appears when a pattern needs it. In the step view the block sits slightly left or right.
+- **Two notes in one cell** (to try out): a small number marks the cell, which shows the note nearest to the line. Double-click
+  the mark to open the piano roll there. The tracker only changes the note it shows, and typing over a note keeps its timing.
+- One note at a time per lane. In BlastTracker II, a chord spreads over free channels.
+- `.it` files only know ticks, so saving as `.it` will have to round. The exact times stay in the REAPER project.
 
 ---
 
@@ -137,7 +166,7 @@ libopenmpt and reuses this plugin's pattern editor. The drum machine stays simpl
 2. ~~Make recipes from inside the plugin~~: done the same day. It runs the lab's fitter in the background, so it needs this
    computer's lab folder and Python. That's fine for now, but a released version would need the fitter built in.
 3. **The rest of the drum machine list.**
-4. **Toms, hats and cymbals.** Cymbals will probably be the hardest: long, dense and noisy.
+4. **Closed hats, an "open" knob, then toms.** Open hats and cymbals turned out to be the easy ones: they are hundreds of steady notes.
 
 A trained network that guesses recipes is only worth adding if it beats the simple rules we have now.
 
