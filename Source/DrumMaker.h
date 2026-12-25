@@ -14,9 +14,10 @@ class DrumMaker : private juce::Thread, private juce::AsyncUpdater
 public:
     // What the drum borrows from real ones: how its tone follows the strength, how hits differ.
     struct Kind { const char* id; const char* name; };
-    static const std::array<Kind, 4>& kinds()
+    static const std::array<Kind, 5>& kinds()
     {
-        static const std::array<Kind, 4> k { { { "muffled kick", "Kick" }, { "open kick", "Kick, open" }, { "snare", "Snare" }, { "even snare", "Snare, crack stays" } } };
+        static const std::array<Kind, 5> k { { { "muffled kick", "Kick" }, { "open kick", "Kick, open" }, { "snare", "Snare" }, { "even snare", "Snare, crack stays" },
+                                                 { "open hat", "Open hat, cymbal" } } };
         return k;
     }
 
@@ -46,7 +47,7 @@ public:
     {
         if (! available()) return "The drum maker isn't on this computer";
         Job j;
-        j.lane = lane; j.ticket = ticket; j.kind = kinds()[(size_t) juce::jlimit (0, 3, kind)].id; j.strength = juce::jlimit (10, 100, strength);
+        j.lane = lane; j.ticket = ticket; j.kind = kinds()[(size_t) juce::jlimit (0, (int) kinds().size() - 1, kind)].id; j.strength = juce::jlimit (10, 100, strength);
         j.name = juce::File::createLegalFileName (sample.name).trim();
         if (j.name.isEmpty()) j.name = "Drum";
         j.folder = lab().getSiblingFile ("out").getChildFile ("recipe/made/jobs/" + juce::Uuid().toString());
@@ -157,7 +158,7 @@ private:
     // Runs one job to its end. Gives what went wrong, or nothing.
     juce::String work (const Job& job, Result& r)
     {
-        const auto drums = drumfile::folderFor (job.kind.contains ("snare"));
+        const auto drums = drumfile::folderFor (job.kind);
         if (! drums.createDirectory()) return "Couldn't make the folder " + drums.getFullPathName();
 
         const juce::StringArray args { python().getFullPathName(), lab().getChildFile ("make.py").getFullPathName(), job.sample.getFullPathName() + (job.number > 0 ? ":" + juce::String (job.number) : juce::String()), job.kind,

@@ -126,6 +126,12 @@ BlastTracker II (libopenmpt). All planned features, with where each one stands:
   projects), `Tests/build_drum_test.sh` with `research/recipe/live_check.py` and `live_check2.py` (against the lab). `Tests/run_make_test.sh <kick.wav> <snare.wav>` makes two real drums through the plugin (a few minutes; set
   `BLASTTRACKER_DRUMS` to a test folder).
 
+- **Open hats and cymbals** (`Recipe::notes`, file version 2): up to 1024 notes of pitch, fade, level and phase, sorted by
+  band and played eight at a time (`NoteGroup`). All they share is one curve per band (`lift`) and `droop`. A note group ends
+  when its last note is under -100 dB. Their chances come from a random series of their own, so every older drum's hits are bit
+  for bit what they were (`run_same_sound.sh`). Found by `research/recipe/hats_open.py`, written by `hats_make.py`, compared
+  with the engine by `hats_check.py` (notes: the same wave, 31 to 46 dB down; whole hits within 1 dB on average). 65 to 85 us to
+  start, 1.3 to 2.2 % of a core while one rings. Test: `run_hat_test.sh`.
 - **Drum folders** (`drumfile::folders/in/all/find`): plain folders, up to four deep. A drum is called what its
   file is called. A project holds the whole drum, so moving or renaming a file never breaks one; a moved file is
   found again by its name. Questions are drawn inside the plugin's window (`Question` in DrumPanel.h). JUCE's

@@ -24,7 +24,7 @@
 
 namespace pt::drum
 {
-constexpr int kKnots = 25, kBands = 30, kMaxTones = 160, kFreqs = 13, kMoments = 6, kPatterns = 8, kClickBands = 10;
+constexpr int kKnots = 25, kBands = 30, kMaxTones = 160, kFreqs = 13, kMoments = 6, kPatterns = 8, kClickBands = 10, kMaxNotes = 1024;
 constexpr int kDrives = 6, kStrengths = 11;          // loudness readings: ceiling at -6, 0, 6 ... 24 dB, strength 0, 10 ... 100 %
 constexpr double kLabRate = 44100.0, kX0 = 0.002, kPi = 3.14159265358979323846;
 constexpr float kDb = 0.11512925464970229f;          // ln(10) / 20
@@ -261,6 +261,16 @@ struct Recipe
     double at = 80, stretch = 1;          // how hard the fitted hit was (%); how much longer than a drum the sound lives
     bool snare = false;
 
+    // An open hat or cymbal: up to a thousand steady notes, each fading by itself (hats_open.py). Kept
+    // apart from the tones: they have no pitch drop and no curves of their own, only one per band
+    // (lift, dB), so they cost next to nothing.
+    struct Note { double f = 1000, d = 10, db = -60, phase = 0; int band = 0; };
+    std::vector<Note> notes;
+    std::array<Row, kBands> lift {};
+    double droop = 0;                     // dB per s^2: fades faster and faster (a pedal that keeps closing)
+    double noteSpread = 2, noteTurn = .25;          // how much a note's level (dB) and phase (half turns) differ from hit to hit
+    bool rings() const { return ! notes.empty(); }
+
     bool wires = false, click = false;
     double on = .01, f0 = 190, half = 95, depth = 0, phase = 0;
     std::array<Row, kBands> crack {}, wire {}, bed {};
@@ -306,6 +316,9 @@ struct Recipe
             t.slope = slopeOf (t.g.data(), nk);
             if (const double a = std::hypot (t.c0, t.c1); a > most) { most = a; strongest = t.f; }
         }
+        if (notes.size() > (size_t) kMaxNotes) notes.resize ((size_t) kMaxNotes);
+        for (auto& n : notes) n.band = (int) std::clamp (std::round (3.0 * std::log2 (n.f / 25.0)), 0.0, kBands - 1.0);
+        std::stable_sort (notes.begin(), notes.end(), [] (const Note& a, const Note& b) { return a.band != b.band ? a.band < b.band : a.d < b.d; });          // neighbours share a curve and end about together
         for (int i = 0; i < kBands; ++i) eSlope[(size_t) i] = slopeOf (e[(size_t) i].data(), nk);
         for (int k = 0; k < kKnots; ++k) moment (KT[(size_t) k], mj[(size_t) k], mv[(size_t) k]);
         moment (clickAt, clickJ, clickU);
@@ -568,7 +581,8 @@ public:
         auto felt = [&] (double f)          // a softer beater swallows more the higher it gets
         {
             if (strike == 1.0) return 0.0;
-            const double v = strike > 1 ? reach (f, r.tau * (strike - 1) / 2) : reach (f, r.tau * strike) / reach (f, r.tau);
+            const double contact = r.rings() ? 6.0e-5 : r.tau;          // a hat's notes begin at once, so its file says nothing about the stick
+            const double v = strike > 1 ? reach (f, contact * (strike - 1) / 2) : reach (f, contact * strike) / reach (f, contact);
             return std::clamp (20.0 * std::log10 (v), -60.0, 16.0);
         };
 
@@ -740,6 +754,37 @@ public:
         for (int i = 0; i < kKnots; ++i)
             for (int b = 0; b < kBands; ++b) { noiseK[(size_t) i][(size_t) b] = rest[(size_t) b][(size_t) i]; noiseK[(size_t) i][(size_t) (kBands + b)] = w && ! off ? wire[(size_t) b][(size_t) i] : -300.0f; }
 
+        // --- the notes of a hat ---------------------------------------------------------
+        nGroups = 0; noteStep = -1;
+        if (r.rings())
+        {
+            Rng deal (Rng::mix (seed ^ 0x9ae16a3b2f90404full));          // chances of their own, so other drums' hits stay as they were
+            droop = r.droop; noteRing = ring;
+            for (int b = 0; b < kBands; ++b)
+            {
+                int fi; double fu; place13 (bandHz (b) * pitch, fi, fu); float most = -400;
+                for (int i = 0; i < kKnots; ++i)
+                {
+                    const float v = (float) (curve (r.lift[(size_t) b], i) + lerp (allK[(size_t) fi][(size_t) i], allK[(size_t) fi + 1][(size_t) i], fu));
+                    liftK[(size_t) i][(size_t) b] = v; most = std::max (most, v);
+                }
+                liftMost[(size_t) b] = most;
+            }
+            int in = 8;
+            for (const auto& n : r.notes)
+            {
+                const double z = tame (deal.normal()), u = 2.0 * deal.uniform() - 1.0, f = n.f * pitch;
+                if (f > nyquist) continue;
+                if (in == 8 || groups[(size_t) nGroups - 1].band != n.band) { auto& g = groups[(size_t) nGroups++]; g = {}; g.band = n.band; g.re = 1.0f; g.cr = 1.0f; in = 0; }
+                auto& g = groups[(size_t) nGroups - 1];
+                const double db = n.db + tone + felt (n.f) + d + vary * r.noteSpread * z * std::clamp (std::log2 (n.f / 300.0) / 1.5, .2, 1.0);
+                const double ph = n.phase + vary * r.noteTurn * kPi * u * std::clamp (std::log2 (n.f / 350.0), 0.0, 1.0), a = 2.0 * kPi * f * h;
+                g.amp[in] = (float) std::exp (kDb * db); g.d[in] = (float) n.d;
+                g.re[in] = (float) std::cos (ph); g.im[in] = (float) std::sin (ph); g.cr[in] = (float) std::cos (a); g.ci[in] = (float) std::sin (a);
+                noteDb[(size_t) (nGroups - 1)][(size_t) in++] = (float) db;
+            }
+        }
+
         // --- the wires' gate and rattle ----------------------------------------------
         wiresOn = w; gate = w ? k.gate : -1; release = std::max (.005, k.release);
         onAt = r.on + 4e-4 * vary * zOn; settle = .087 * std::pow (10.0, .038 * (d + .21 * (r.at - 80.0)));
@@ -788,6 +833,18 @@ public:
             toneEnd[(size_t) j] = lastLoud ([&] (int i) { return toneK[(size_t) i][(size_t) j] - toneDd[(size_t) j] * (float) KT[(size_t) i]; });
             endAt = std::max (endAt, toneEnd[(size_t) j]);
         }
+        for (int j = 0; j < nGroups; ++j)
+        {
+            auto& g = groups[(size_t) j]; double end = 0;
+            for (int i = 0; i < 8; ++i)
+                if (g.d[i] > 0)
+                {
+                    const double over = noteDb[(size_t) j][(size_t) i] + liftMost[(size_t) g.band] - quiet, dd = 8.685889638065037 * g.d[i], c = -droop;
+                    if (over > 0) end = std::max (end, c > 1e-6 ? 2.0 * over / (dd + std::sqrt (dd * dd + 4.0 * c * over)) : over / dd);
+                }
+            g.end = end < .015 ? end : .015 + (end - .015) * ring;
+            endAt = std::max (endAt, g.end);
+        }
         nNoise = 0;
         for (int b = 0; b < 2 * kBands; ++b)
         {
@@ -797,7 +854,7 @@ public:
             noiseEnd[(size_t) b] = e; noiseList[(size_t) nNoise++] = b; endAt = std::max (endAt, e);
         }
         endAt = std::max (endAt, .02);
-        if (! (parts & kDrum)) { nTones = 0; p0 = p1 = 0; }
+        if (! (parts & kDrum)) { nTones = nGroups = 0; p0 = p1 = 0; }
         controls (0.0, true);
         active = true;
     }
@@ -888,6 +945,16 @@ private:
             if (first) amp[(size_t) j] = v;
             ampTo[(size_t) j] = v;
         }
+        if (nGroups > 0)
+        {
+            const double tw = t < .015 ? t : .015 + (t - .015) / noteRing; const float bow = (float) (droop * tw * tw);
+            const auto& P = liftK[(size_t) knot]; const auto& Q = liftK[(size_t) knot + 1];
+            for (int b = 0; b < kBands; ++b)
+            {
+                const float v = std::exp (kDb * (P[(size_t) b] + (Q[(size_t) b] - P[(size_t) b]) * w + bow));
+                liftNow[(size_t) b] = first ? v : liftTo[(size_t) b]; liftTo[(size_t) b] = v;
+            }
+        }
         float g1 = 0, share = 0;
         if (wiresOn)
         {
@@ -913,6 +980,7 @@ private:
         const int N = pos < 512 ? 8 : pos < 2048 ? 16 : kChunk;
         const double t0 = pos * h, t1 = (pos + N) * h, dt = t1 - t0;
         for (int j = nTones; --j >= 0;) if (t0 > toneEnd[(size_t) j]) dropTone (j);
+        for (int j = nGroups; --j >= 0;) if (t0 > groups[(size_t) j].end) groups[(size_t) j] = groups[(size_t) --nGroups];
         for (int n = nNoise; --n >= 0;) if (t0 > noiseEnd[(size_t) noiseList[(size_t) n]]) noiseList[(size_t) n] = noiseList[(size_t) --nNoise];
         const int64_t from = pos;
         pos += N;
@@ -960,6 +1028,24 @@ private:
             store (re, j, x * fix); store (im, j, y * fix);
         }
         std::copy (ampTo.begin(), ampTo.begin() + nTones, amp.begin());
+
+        if (nGroups > 0)          // a hat's notes, eight at a time
+        {
+            if (const double step = dt * (t0 < .015 ? 1.0 : 1.0 / noteRing); step != noteStep)          // how far they fade in one go; changes a few times per hit
+            {
+                noteStep = step;
+                for (int j = 0; j < nGroups; ++j) for (int i = 0; i < 8; ++i) groups[(size_t) j].fall[i] = std::exp (-groups[(size_t) j].d[i] * (float) step);
+            }
+            for (int j = 0; j < nGroups; ++j)
+            {
+                auto& g = groups[(size_t) j];
+                const V8 to = g.amp * g.fall, c = g.cr, s = g.ci;
+                V8 a = g.amp * liftNow[(size_t) g.band], x = g.re, y = g.im; const V8 da = (to * liftTo[(size_t) g.band] - a) * inv;
+                for (int i = 0; i < N; ++i) { sum[i] += x * a; a += da; const V8 nx = x * c - y * s; y = x * s + y * c; x = nx; }
+                const V8 fix = 1.5f - .5f * (x * x + y * y);
+                g.re = x * fix; g.im = y * fix; g.amp = to;
+            }
+        }
         for (int i = 0; i < N; ++i)
         {
             const V8 v = sum[i];
@@ -1044,6 +1130,15 @@ private:
     std::array<std::array<float, kMaxTones + 8>, kKnots> toneK {};
     alignas (32) std::array<float, kMaxTones + 8> re {}, im {}, cr {}, ci {}, amp {}, ampTo {}, dAmp {}, toneDd {}, toneOwn {};
     std::array<double, kMaxTones + 8> toneW {}, toneShare {}, toneGlide {}, toneEnd {};
+
+    struct NoteGroup { V8 amp, re, im, cr, ci, d, fall; double end; int band; };          // eight notes of one band
+    static constexpr int kGroups = kMaxNotes / 8 + kBands;
+    std::array<NoteGroup, kGroups> groups {};
+    std::array<std::array<float, 8>, kGroups> noteDb {};
+    int nGroups = 0;
+    double noteStep = -1, noteRing = 1, droop = 0;
+    std::array<std::array<float, kBands>, kKnots> liftK {};
+    std::array<float, kBands> liftMost {}, liftNow {}, liftTo {};
 
     std::array<std::array<float, 2 * kBands>, kKnots> noiseK {};
     std::array<float, 2 * kBands> noiseAmp {}, noiseTo {};

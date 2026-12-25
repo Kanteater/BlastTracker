@@ -88,13 +88,13 @@ public:
         reset.setTooltip ("Put every knob back to where this drum starts");
         save.setTooltip ("Save this drum with the knobs as they are now");
         more.setTooltip ("Show the other knobs");
-        makeIt.setTooltip ("Work out a drum with knobs from this sample. It takes a few minutes in the background; you can keep playing");
+        makeIt.setTooltip ("Work out a drum with knobs from this sample. It takes a few minutes in the background, an open hat less than one; you can keep playing");
         makeIt.setColour (juce::TextButton::buttonColourId, pt::colours::barRow.brighter (0.3f));
         stop.setTooltip ("Stop making this drum");
         compare.setTooltip ("Switch between the drum and the lane's sample, to compare them");
-        for (int i = 0; i < 4; ++i) kind.addItem (pt::DrumMaker::kinds()[(size_t) i].name, i + 1);
+        for (int i = 0; i < (int) pt::DrumMaker::kinds().size(); ++i) kind.addItem (pt::DrumMaker::kinds()[(size_t) i].name, i + 1);
         kind.setTooltip ("What the drum behaves like: how its tone follows the strength, and how much hits differ. For a sound that is neither, try both. "
-                         "\"Crack stays\": soft hits keep their crack instead of losing it");
+                         "\"Crack stays\": soft hits keep their crack instead of losing it. \"Open hat, cymbal\" is for anything metal that rings on; a closed hat isn't");
         strength.setRange (10, 100, 5);
         strength.setValue (80, juce::dontSendNotification);
         strength.setDoubleClickReturnValue (true, 80);
@@ -144,21 +144,28 @@ public:
             const auto n = ln.sample != nullptr ? ln.sample->name : ln.name;
             const bool snare = n.containsIgnoreCase ("sn") || n.containsIgnoreCase ("clap") || n.containsIgnoreCase ("rim")
                                || (lane() == 1 && ! n.containsIgnoreCase ("kick") && ! n.containsIgnoreCase ("bd"));
-            kind.setSelectedId (snare ? 3 : 1, juce::dontSendNotification);
+            const bool closed = n.containsIgnoreCase ("cl") && ! n.containsIgnoreCase ("clap");
+            const bool ringing = n.containsIgnoreCase ("crash") || n.containsIgnoreCase ("ride") || n.containsIgnoreCase ("cymb") || n.containsIgnoreCase ("china") || n.containsIgnoreCase ("splash")
+                                 || (! closed && (n.containsIgnoreCase ("ohh") || n.containsIgnoreCase ("o-h") || (n.containsIgnoreCase ("hat") && n.containsIgnoreCase ("op"))));
+            kind.setSelectedId (ringing ? 5 : snare ? 3 : 1, juce::dontSendNotification);
         }
         if (shownLane != lane() || attached != drum) { detach(); shownLane = lane(); if (drum) attach(); attached = drum; }
         name.setButtonText (ln.name);
         more.setToggleState (proc.panelMore, juce::dontSendNotification);
-        const bool wires = drum && ln.drum->recipe.wires;
+        const bool wires = drum && ln.drum->recipe.wires, hat = drum && ln.drum->recipe.rings();
         for (int k = 0; k < knobs.size(); ++k)
         {
             knobs[k]->setVisible (drum && (k < pt::knobs::kMain || proc.panelMore));
             knobs[k]->setColour (juce::Slider::rotarySliderFillColourId, ln.colour);
-            const bool on = ! pt::knobs::all()[(size_t) k].snareOnly || wires;
+            const bool on = (! pt::knobs::all()[(size_t) k].snareOnly || wires) && ! (hat && pt::knobs::notForHats (k));
             knobs[k]->setEnabled (on);
             knobs[k]->setAlpha (on ? 1.0f : 0.35f);
         }
-        for (auto* b : switches) b->setVisible (drum && proc.panelMore);
+        for (int k = 0; k < switches.size(); ++k)
+        {
+            switches[k]->setVisible (drum && proc.panelMore);
+            switches[k]->setEnabled (! (hat && pt::knobs::notForHats (pt::knobs::kFirstSwitch + k)));
+        }
         for (auto* b : { &reset, &save }) b->setEnabled (drum);
         choose.setVisible (! drum);
         compare.setVisible (ln.drum != nullptr && ln.sample != nullptr && ln.sample->builtIn < 0);
@@ -464,7 +471,7 @@ private:
         const auto& ln = proc.lane (lane());
         if (ln.drum == nullptr) return;
         const auto now = proc.laneDrumFile (lane());
-        const auto dir = now.existsAsFile() ? now.getParentDirectory() : pt::drumfile::folderFor (ln.drum->snare);
+        const auto dir = now.existsAsFile() ? now.getParentDirectory() : pt::drumfile::folderFor (ln.drum->kind);
         chooser = std::make_unique<juce::FileChooser> ("Save this drum", dir.getNonexistentChildFile (ln.name, pt::drumfile::kExtension, false),
                                                        juce::String ("*") + pt::drumfile::kExtension);
         juce::Component::SafePointer<DrumPanel> safe (this);

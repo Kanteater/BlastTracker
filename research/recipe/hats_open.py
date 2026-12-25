@@ -26,8 +26,14 @@ def droops(c, n): return 10 ** (c * (np.maximum(np.arange(n) - LEAD, 0) / SR) **
 def onward(v, X, m):
     """one knot past the end of the recording, fading on as fast as the hat itself did; otherwise the last level would simply stay (that was the hiss that trailed on)"""
     k = min(4, m - 1); s = np.minimum(0, (X[:, m - 1] - X[:, m - 1 - k]) / (KT[m - 1] - KT[m - 1 - k])); return np.c_[v, v[:, m - 1] + s * (KT[m] - KT[m - 1])] if m < len(KT) else v
-def learn(x, most=20, bend=True, old=False, up=1.4):
-    c = droop(x) if bend else 0.; g = droops(c, len(x)); B = find(x / g, most=most); B = sizes(x / g, B); m = int(np.searchsorted(KT, (len(x) - LEAD) / SR)); y = play(B, len(x)) * g; X, Y = power(x, m), power(y, m); early = KT[:m] < T0          # before the notes were measured they may be too loud
+def most_heard(B, X, keep):
+    """the notes that matter most: their energy after 50 ms, against what their band holds. Past the loudest 500 hats hardly change, only the driest one gets noisier"""
+    if len(B) <= keep: return B
+    e = (B[:, 2] ** 2 + B[:, 3] ** 2) * np.exp(-.1 * B[:, 1]) / (2 * B[:, 1]) / (X[np.clip(np.round(3 * np.log2(B[:, 0] / FC[0])), 0, 29).astype(int)].mean(1) + 1e-20); return B[np.sort(np.argsort(-e)[:keep])]
+def learn(x, most=20, bend=True, old=False, up=1.4, keep=1000):
+    c = droop(x) if bend else 0.; g = droops(c, len(x)); m = int(np.searchsorted(KT, (len(x) - LEAD) / SR)); X = power(x, m); B = find(x / g, most=most)
+    if not len(B): raise ValueError('nothing in this sound rings')
+    B = most_heard(sizes(x / g, B), X, keep); y = play(B, len(x)) * g; Y = power(y, m); early = KT[:m] < T0          # before the notes were measured they may be too loud
     if old: duck = np.where(early, np.minimum(1, X / np.maximum(Y, 1e-20)), 1.); N = np.where(early, np.maximum(X - duck * Y, .02 * X), np.minimum(power(x - y, m), X))
     else:          # the noise only fills up what the notes leave open. Where the notes ring too long they are turned down, where they fall short they come up by 1.5 dB at most
         soft = lambda P: np.exp(np.array([np.convolve(np.pad(q, 1, 'edge'), (.25, .5, .25), 'valid') for q in np.log(P + 1e-20)])); Xs, Ys = np.where(early, X, soft(X)), np.where(early, Y, soft(Y)); duck = np.minimum(np.where(early, 1, up), Xs / np.maximum(Ys, 1e-20)); N = np.maximum(Xs - duck * Ys, np.where(early, .02, .003) * Xs)

@@ -16,6 +16,7 @@ struct DrumData
     juce::NamedValueSet start;          // knob settings the drum starts with
     juce::File file;
     bool snare = false;
+    juce::String kind;                  // kick, snare or open hat
 };
 
 namespace drumfile
@@ -69,10 +70,10 @@ inline juce::File find (const juce::File& f)
     return found;
 }
 
-// A new drum goes to Kicks or Snares if there is such a folder.
-inline juce::File folderFor (bool snare)
+// A new drum goes to Kicks, Snares or Hats if there is such a folder.
+inline juce::File folderFor (const juce::String& kind)
 {
-    const auto f = folder().getChildFile (snare ? "Snares" : "Kicks");
+    const auto f = folder().getChildFile (kind.contains ("snare") ? "Snares" : kind.contains ("hat") ? "Hats" : "Kicks");
     return f.isDirectory() ? f : folder();
 }
 
@@ -103,14 +104,15 @@ inline std::unique_ptr<DrumData> read (const juce::String& text, const juce::Fil
 {
     using namespace drum;
     const auto j = juce::JSON::parse (text);
-    if (j["format"].toString() != "BlastTracker drum" || (int) j["version"] > 1) return nullptr;
+    if (j["format"].toString() != "BlastTracker drum" || (int) j["version"] > 2) return nullptr;
     const auto tones = j["tones"], noise = j["noise"], bend = j["bend"], how = j["behaviour"], wires = j["wires"], click = j["click"], fin = j["finish"], loud = j["loudness"];
     if (noise.size() != kBands || loud["db"].size() != kDrives) return nullptr;
 
     auto d = std::make_unique<DrumData>();
     auto& r = d->recipe;
     d->name = j["name"].toString(); d->text = text; d->file = file;
-    r.snare = d->snare = j["kind"].toString() == "snare";
+    d->kind = j["kind"].toString();
+    r.snare = d->snare = d->kind == "snare";
     r.at = number (j["at"], 1, 100, 80); r.stretch = number (j["stretch"], 1, 1000, 1); r.dur = number (j["dur"], .01, 60, .8);
     r.nk = juce::jlimit (3, kKnots, (int) j["knots"]);
     for (int i = 0; i < juce::jmin (kMaxTones, tones.size()); ++i)
@@ -130,6 +132,14 @@ inline std::unique_ptr<DrumData> read (const juce::String& text, const juce::Fil
     if (bend["b"].size() > 0) fill (bend["b"], r.b, kKnots);
     table (how["slope"], r.slope);
     for (int p = 0; p < kPatterns && p < how["vary"].size(); ++p) table (how["vary"][p], r.vary[(size_t) p]);
+    if (const auto hat = j["notes"]; hat.isObject())
+    {
+        const auto f = hat["f"], dd = hat["d"], db = hat["db"], ph = hat["phase"];
+        for (int i = 0; i < juce::jmin (kMaxNotes, f.size(), dd.size(), juce::jmin (db.size(), ph.size())); ++i)
+            r.notes.push_back ({ number (f[i], 1, 22050, 1000), number (dd[i], .05, 1.0e5, 10), number (db[i], -400, 40, -400), number (ph[i], -10, 10) });
+        rows (hat["lift"], r.lift);
+        r.droop = number (hat["droop"], -1000, 0); r.noteSpread = number (hat["spread"], 0, 12, 2); r.noteTurn = number (hat["turn"], 0, 1, .25);
+    }
     if (wires.isObject())
     {
         r.wires = true;

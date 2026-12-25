@@ -71,7 +71,7 @@ int main()
     check (p.loadLaneDrum (1, renamed) && p.lane (1).name == "Big one", "a drum is called what its file is called");
     juce::MemoryBlock mb; p.getStateInformation (mb);
     { auto q = std::make_unique<PIGTrackerAudioProcessor>(); q->setStateInformation (mb.getData(), (int) mb.getSize()); check (q->lane (1).name == "Big one" && q->laneDrumFile (1) == renamed && q->lane (0).drum != nullptr && q->lane (0).drum->text == p.lane (0).drum->text, "names and places come back with the project"); }
-    check (D::folderFor (true) == snares && D::folderFor (false) == kicks, "new drums go to Kicks and Snares");
+    check (D::folderFor ("even snare") == snares && D::folderFor ("muffled kick") == kicks && D::folderFor ("open hat") == (home.getChildFile ("Hats").isDirectory() ? home.getChildFile ("Hats") : home), "new drums go to Kicks, Snares and Hats, or to the top if there is no such folder");
 
     // The question for a new folder
     {

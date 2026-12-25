@@ -137,3 +137,8 @@ Measured: the dry hat ended 4.5 dB too loud at 2-2.6 s, and noise was 29 / 50 / 
 - What the notes got wrong was counted as noise, also where they rang too long. Now the noise only fills up what the notes leave open; notes may be turned down, or up by 1.5 dB at most. With 3 dB the dry hat sounded too much like notes (its spectrum was more peaky than the real one's).
 - The dry hat fades faster and faster (its foot-held pedal), which steady notes can't. One number per hat, `droop`, dB per s^2: dry -1.8 (other hits -1.9 to -4.3), Rusty and Unruly 0.
 Also 20 notes a strip instead of 12 (1390-1540 notes). Now the dry hat is within 2 dB of the real one all the way to 3.4 s, and noise is 10 / 26 / 34 % of its energy. New equal hits against real ones: 2.8 / 2.6 / 2.4 dB (dry / Rusty / Unruly; a real one 3.0 / 1.8 / 2.8). Soft hits of the dry one are still its weak spot (5.6, the recording turned down 4.7). For the plugin: 12 a strip is nearly as good if 1500 notes cost too much.
+
+### In the plugin (25 December 2026)
+- **How many notes?** Only the most audible ones kept, the noise filling up the rest: Rusty and Unruly are as close with 500 as with 1500 (even 350); the dry one gets noisier (noise at .1-.5 s: 12 % with 1510, 14 with 1000, 22 with 500, 34 with 250). So 1000 at most.
+- Crash (two), ride: 2.1-2.9 dB off by band and moment, same method, nothing changed. jmind's O-Hihat 3.3, a closed hat 1.7.
+- The first 5 ms under 200 Hz are 5-15 dB too quiet (the stick's thump, 15-25 dB under the hat): the notes start at 180 Hz and the noise bands down there can't start that fast. Left alone.
