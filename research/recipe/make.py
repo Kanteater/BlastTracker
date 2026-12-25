@@ -1,7 +1,8 @@
 """One sample in, a drum for the plugin out. The plugin runs this in the background (Source/DrumMaker.h).   (bp-venv; the fitting itself runs in modifier-venv)
 python make.py <sample> <behaviour> <how hard the hit is, %> <name of the drum> <folder for the drum> <job folder>
+sample: a sound file, or file.it:3 for sample 3 of a tracker song
 behaviour: 'muffled kick', 'open kick', 'snare' or 'even snare' (measure.py). Everything else is worked out from the sample, the same way for every sound:
-snares go the way of drop.py (three starts, wires, click), kicks the way of single.py and fits.sh (three starts). Kicks and other sounds that live longer than .8 s are fitted for as long as they last, 5 s at most.
+snares go the way of drop.py (three starts, wires, click), kicks the way of single.py and fits.sh (three starts). Sounds that live longer than .8 s are fitted for as long as they last, 5 s at most; for such a snare the fitter also has to find its loud, short tones next to the quiet, slow ones of its tail (LONG in fit.py).
 Tells how it's going in <job folder>/status.json: progress 0 - 1, text, seconds left, and at the end 'done' (the file) or 'error'. Stops when <job folder>/cancel appears or the program that started it is gone.
 Its work stays in ../out/recipe/made/ (never in git): <id>.npy (what it learned from), <id>.npz (recipe)."""
 import sys, os, re, json, time, subprocess, signal, numpy as np
@@ -39,17 +40,21 @@ class Fit:
         if now > o.at: o.at = now; o.t = time.time()
         step = min([v for v in STEPS.values() if v > o.at] or [o.at]) - o.at; whole = (o.t - o.t0) / o.at if o.at > .05 else 150.; return o.at + .9 * step * (1 - np.exp(-(time.time() - o.t) / max(1., whole * step)))
 def length(p):
-    """how much of a kick (or another sound) to learn from, s: .8 if it has died away by then, else all of it, 5 s at most"""
+    """how much of a sound to learn from, s: .8 if it has died away by then, else all of it, 5 s at most"""
     import soundfile as sf; x, sr = sf.read(p, always_2d=True); x = x.mean(1); x = x[int(np.argmax(np.abs(x) > .05 * np.abs(x).max())):]; w = int(.05 * sr); e = np.sqrt(np.convolve(x ** 2, np.ones(w) / w, 'same')); return .8 if len(x) < .8 * sr or e[int(.8 * sr):].max() < e.max() * 10 ** (-30 / 20) else 5.
 def make(o, sample, kind, at, label, folder):
     import soundfile as sf; from drop import cut
     snare = 'snare' in kind; o.tell(.01, 'Reading the sample')
-    try: info = sf.info(sample); quiet = np.abs(sf.read(sample, always_2d=True)[0]).max() < 1e-4
+    heard = sample          # what to look at: the file, or for a sample of a tracker song (file.it:3) that sample the way the song plays it
+    try:
+        if (t := re.match(r'(.*\.it):(\d+)$', sample, re.I)): import itsample; v, rate, _ = itsample.as_heard(t[1], int(t[2])); heard = o.folder + '/heard.wav'; sf.write(heard, itsample.held(v, rate), 44100, 'FLOAT')
+        info = sf.info(heard); quiet = np.abs(sf.read(heard, always_2d=True)[0]).max() < 1e-4
     except Exception: raise Fail("This file can't be read as audio")
     if quiet: raise Fail('This sample is silent')
     if info.duration < .02: raise Fail('This sample is too short, there is nothing to learn from')
-    x, fin, stops = cut(sample, most=.8 if snare else length(sample)); i = re.sub(r'\W+', '_', label)[:40] + time.strftime('_%m%d_%H%M%S'); os.makedirs(OUT, exist_ok=True); np.save(OUT + i + '.npy', x)
+    most = length(heard); x, fin, stops = cut(sample, most=most); i = re.sub(r'\W+', '_', label)[:40] + time.strftime('_%m%d_%H%M%S'); os.makedirs(OUT, exist_ok=True); np.save(OUT + i + '.npy', x)
     if fin or snare: np.savez(OUT + i + '_fin.npz', stops=stops, **fin)
+    if snare and most > .8: ENV['LONG_SNARE'] = '1'
     end = .84 if snare else .9; q = '../made/' + i; bad = False
     for starts in ((0, 1, 2), (0, 1, 2, 3, 4, 5)):          # the second round only if the low end isn't right yet
         new = starts[-3:]; logs = [f'{OUT}{i}_s{s}.log' for s in new]; lo, hi = (.02, end) if len(starts) == 3 else (o.p, o.p + .8 * (end + .06 - o.p)); text = 'Learning the sound' if len(starts) == 3 else 'Trying again: the low end is not right yet'
