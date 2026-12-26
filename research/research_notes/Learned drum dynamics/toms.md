@@ -1,6 +1,6 @@
 # Toms: what the recordings show, and a proposed setting (24 December 2026)
 
-Measured only. Nothing in the engine was changed, and nobody has listened to any of this yet.
+The measurements came first; since 25 December 2026 toms are in the engine and the plugin's menu. What was built, and how close it comes: last section.
 
 **In short:** a tom behaves like a snare without wires. The main note stays, the stick click and high overtones go on softer hits, and most of that happens in the first 10 dB under the hardest hit. On softer hits the pitch drop shrinks about twice as fast as a kick's.
 
@@ -86,3 +86,32 @@ Extra dB per 10 dB softer. `measure.py` stores the same thing as dB per dB with 
 - The echo-free kit has only 3 strengths, so its bend rests on two steps.
 - After 110 ms above 4.5 kHz there is almost nothing left to measure.
 - Not answered: where on the head the stick landed (nothing says so), and how much room sound shapes Rusty's fades.
+
+## Built (25 December 2026)
+The setting above is `tom` in `research/recipe/behave.py`, with these differences from the proposal:
+- **The lowest rows follow the drum, not fixed pitches.** Everything up to 1.6 times the main note keeps its level (0, later 0.5 dB more per 10 dB softer). The main note = the lowest tone within 6 dB of the strongest by energy: Rusty 14's overtone at 174 Hz carries more than its main note at 100.
+- **The curve starts at the sample** (80 % and up counts as a hard hit), not at 100 %. Starting at 100 % left soft hits about 2 dB too bright, because then the steep part lay above the sample.
+- **Strong tones hold still.** With 2.5 dB for every overtone, equal hits differed by 1.0 dB in loudness on Rusty 14 (real: 0.3). Now a tone takes less of it the more of the drum it carries: 0.5 to 0.7 dB.
+- **Learned from 1.2 s**, then every tone goes on at its own pace, at least 15 dB/s. (Kicks and snares: at least 120 dB/s, which cut a tom off early.) The level up to 1.6 s is then mostly within 1 to 9 dB of the real one's, while it is 30 to 70 dB down.
+
+- **Toms start from their main note** (`main_note()` in `fit.py`, switched on by `RINGS`, which `make.py` sets for toms). An echo-free tom is one long note that slides, and the search for the first tone got it wrong: it weighs everything by how much noise it expects, and beside a strong, slow note that misled it (a tom at 84 Hz was heard as 71, 11 dB louder than the drum). Everything after that was repair work: 14 to 76 % of the low tom's low end came out as a wave. Now the note and its slide are measured straight from the wave in about a second: every plausible slide is tried, the best is refined, and that one note explains 83 to 97 % of the low end. The fit starts from it and changes the slide ten times more gently than usual, since after a hundred cycles a small mistake is a whole wave. All three starts now give 95 % or more on the low tom and 100 % on the SM one.
+- If no single note explains 70 % (the Rusty toms: 48 to 62 %), the fit goes on exactly as before.
+- Tried and dropped: slower fades to choose from, learning from .6 or .8 s, starting from the slide the kick method measures.
+- **A stricter bar for the low end:** 95 % as a wave, else three more starts (kicks and snares: 80 %). The SM tom passed the old bar with 88 %, and its low end wobbled from hit to hit by 0.9 dB; three more starts gave 100 %, and the rebuilt hit went from 2.6 to 1.1 dB off. The "not quite right" note still only comes under 80 %.
+
+Checked by `toms_check.py` with the plugin's own engine: one hit learned, then compared with real softer hits by band and moment (dB off on average, loudness taken out). "Without its kit" = the setting made without the kit that the drum comes from.
+
+| Tom | The hard hit, rebuilt | Softer hits | Without its kit | Recording turned down | Pitch drop at 30-60 ms, ours / real, cents |
+|---|---|---|---|---|---|
+| Echo-free high | 1.1 | **2.0** | 2.3 | 6.2 | 140 / 138 |
+| Echo-free middle | 1.6 | 3.9 | 4.3 | 7.2 | 234 / 240 |
+| Echo-free low | 0.9 | 3.5 | 4.0 | 7.6 | 256 / 255 |
+| Rusty 14 | 0.5 | 3.9 | 4.0 | 5.3 | 56 / 51 |
+| Rusty 15 | 1.0 | 2.4 | 2.5 | 3.5 | 41 / 25 |
+| Rusty 18 | 1.1 | 3.6 | 3.7 | 3.7 | -6 / 4 |
+| SM tom 1 (private, never in the setting) | 0.7 | 4.1 | 4.1 | **3.0** | 176 / 175 |
+
+- Before the start from the main note, the three echo-free ones were 4.0, 4.5 and 4.8 dB off on softer hits, and the slide shrank too little.
+- Real equal hits are 0.8 to 1.5 dB apart, ours from them 1.3 to 2.1.
+- **SM is worse than turning the recording down**: that processed kit hardly loses its click on soft hits, and ours come out about 5 dB too dull there. For such samples the Dynamics knob belongs lower. Rusty 18 gains nothing either.
+- On soft hits the slide shrinks about as it should: 21, 22 and 47 cents, real ones 23, 41 and 64.

@@ -8,7 +8,8 @@ Score = how likely the recording is, if the tones are exact and the noise is ran
 import sys, os, time, numpy as np, torch, math
 from engine import *
 HERE = os.path.dirname(os.path.abspath(__file__)); OUT = HERE + '/../out/recipe/'; DB = 10 / math.log(10); BW = FC * (2 ** (1 / 6) - 2 ** (-1 / 6)); FLOOR = (.5 * 10 ** (-84 / 20)) ** 2
-LONG = os.environ.get('LONG_SNARE') == '1'          # set by make.py for a snare that still sounds after .8 s; without it nothing here changes
+RINGS = os.environ.get('RINGS') == '1'          # set by make.py for a tom: main_note() finds the first tone and the slide. If no single note stands out, everything goes on as without it
+LONG = os.environ.get('LONG_SNARE') == '1'          # set by make.py for a snare that still sounds after .8 s; without these two nothing here changes
 COST = [float(v) for v in os.environ.get('COST', '6,5,8,18').split(',')]
 def cost(f): return np.interp(np.log(f), np.log([100, 500, 1500, 3000]), COST)          # what a tone must gain, in nats. Low down the ear hears single tones, higher up a crowd of them is hiss. Real drums ring the same way on every hit up to about 1.2 kHz; made of hiss, that ring sounds like gravel
 def hush(f):
@@ -121,9 +122,34 @@ def low(x, r):
     for d in (6, 12, 24, 45, 80):
         g = np.exp(-d * t); z = np.interp(ti, t, y * g) * dt; s = max(s, (np.abs(np.fft.rfft(z, N)[int(18 * N * D / SR):]) ** 2).max() * 2 / (g * g).sum() / tot)
     return s
+def main_note(x, r):
+    """a tom is nearly all one long note that slides. The note and its slide that explain most of the low end, straight from the wave: (energy it takes away, 0 - 1; slide; tone as look() gives it). look() weighs everything by how much noise it expects, and next to a strong, slow note that misleads it: it heard a tom at 84 Hz as 71, 11 dB louder than the drum"""
+    n = len(x); C = Clock(n); D = 16; X = np.fft.rfft(x); F = np.fft.rfftfreq(n, 1 / SR); y = np.fft.irfft(X * np.clip((600 - F) / 100, 0, 1), n)[LEAD::D]; t = np.arange(len(y)) * D / SR; tot = (y ** 2).sum(); best = (0,); up = 1 - np.exp(-t / .002)
+    def solve(Q, f, d):
+        w = 2 * np.pi * f * (t + Q); M = (up * np.exp(-d * t))[:, None] * np.stack([np.cos(w), -np.sin(w)], 1); c, *_ = np.linalg.lstsq(M, y, rcond=None); return 1 - ((y - M @ c) ** 2).sum() / tot, c
+    def slide(B, k): return np.cumsum(num(bend(dict(r, lB=T(math.log(B)), lk=T(math.log(k))), C)))[LEAD::D] / SR
+    for B in (1e-3, .05, .1, .15, .2, .25, .3, .4, .5, .7, 1.):
+        for k in ((30.,) if B < .01 else (3., 4.5, 6., 8., 11., 15., 25., 50.)):
+            Q = slide(B, k); tt = t + Q; u = np.arange(int(tt[-1] * SR / D) + 1) * D / SR; ti = np.interp(u, tt, t); dt = np.gradient(ti, u); N = 1 << int(np.ceil(np.log2(max(len(u), 8192))) + 2)
+            for d in (1.2, 3, 6, 12, 24, 45): g = np.exp(-d * t); A = np.abs(np.fft.rfft(np.interp(ti, t, y * g) * dt, N)); lo = int(35 * N * D / SR); i = lo + int(np.argmax(A[lo:])); best = max(best, (2 * A[i] ** 2 / (g * g).sum() / tot, B, k, d, i * SR / D / N))
+    _, B, k, d, f = best; s, c = solve(slide(B, k), f, d)
+    for h in (.1, .05, .025, .012, .006, .003):          # closer and closer: slide, speed, pitch and fade in turn
+        for _ in range(6):
+            old = s
+            for q in ((h, 0, 0, 0), (0, h, 0, 0), (0, 0, h / 20, 0), (0, 0, 0, 2 * h), (h, 0, -h / 10, 0), (h, h, 0, 0), (h, -h, 0, 0)):
+                for z in (1, -1):
+                    v = [a * math.exp(z * e) for a, e in zip((B, k, f, d), q)]; s1, c1 = solve(slide(v[0], v[1]), v[2], v[3])
+                    if s1 > s: s, c, (B, k, f, d) = s1, c1, v
+            if s < old + 1e-5: break
+    return s, (B, k), (0., f, d, 1, float(np.hypot(*c)), float(np.arctan2(c[1], c[0])), 0)
 def fit(x, start=0, passes=5, steps=60, say=print):
+    global LONG
     rng = np.random.default_rng(start); sc = Score(x); n = len(x); m = len(knots(n)); r = empty(x, (.0012, .0005, .0025)[start % 3]); g, (B, k, b) = bend_guess(x, r); B, k = (B, k) if start % 3 == 0 else ((.4, 40.), (1.5, 40.))[start % 3 - 1]; free = os.environ.get('FREEB', '1') == '1'; r['lB'] = T(math.log(max(B, .03 if free else 1e-3))); r['lk'] = T(math.log(k)); hold = ('lB', 'lk', 'b') if B == 0 and not free else (); r['b'] = r['b'] if start % 3 else T(b); say(f'start {start}: bend B {B} speed {k} (one tone explains {100 * g:.0f}% of the lows)')          # free: even a sound that seems to hold its pitch may slide a little (a snare: 5 %), so never nail it down
     r['E'] = r['E'] + T(rng.normal(0, 2. if start else 0, r['E'].shape)); a = np.r_[np.geomspace(.05, 1, max(1, passes - 2)), 1, 1]
+    if RINGS:
+        q = dict(r, b=torch.zeros_like(r['b'])); s, (B, k), c = main_note(x, q)          # always without the freely drawn curve
+        if s > .7: r = add(dict(q, lB=T(math.log(B)), lk=T(math.log(k))), [c], m); r['sh'] = T([6.]); LONG = True; LR.update(lB=.003, lk=.003, b=.003)          # a hundred cycles later a small mistake in the slide is a whole wave, so it only moves gently from here
+        say(f'  main note {c[1]:.1f} Hz, drop {B:.2f}, speed {k:.1f}: explains {100 * s:.0f}% of the lows' + ('' if s > .7 else ', too little to start from'))
     for p in range(passes):
         f = full(r); y = num(tones(f, n) + push(f, n)) if len(r['lf']) else np.zeros(n); C = look(x, y, r, a[p], np.exp(num(r['lf']))); r = add(r, C, m)
         if start and len(C): j = -len(C); r = {q: (v.clone() if torch.is_tensor(v) else v) for q, v in r.items()}; r['la'][j:] += T(rng.normal(0, .15, len(C))); r['ld'][j:] += T(rng.normal(0, .25, len(C))); r['ph'][j:] += T(rng.normal(0, .2, len(C)))

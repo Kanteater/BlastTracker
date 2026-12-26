@@ -16,7 +16,7 @@ struct DrumData
     juce::NamedValueSet start;          // knob settings the drum starts with
     juce::File file;
     bool snare = false;
-    juce::String kind;                  // kick, snare, closed hat or open hat
+    juce::String kind;                  // kick, snare, tom, closed hat or open hat
 };
 
 namespace drumfile
@@ -70,10 +70,10 @@ inline juce::File find (const juce::File& f)
     return found;
 }
 
-// A new drum goes to Kicks, Snares or Hats if there is such a folder.
+// A new drum goes to Kicks, Snares, Toms or Hats if there is such a folder.
 inline juce::File folderFor (const juce::String& kind)
 {
-    const auto f = folder().getChildFile (kind.contains ("snare") ? "Snares" : kind.contains ("hat") ? "Hats" : "Kicks");
+    const auto f = folder().getChildFile (kind.contains ("snare") ? "Snares" : kind.contains ("hat") ? "Hats" : kind.contains ("tom") ? "Toms" : "Kicks");
     return f.isDirectory() ? f : folder();
 }
 
@@ -131,6 +131,7 @@ inline std::unique_ptr<DrumData> read (const juce::String& text, const juce::Fil
     r.lB = number (bend["lB"], -50, 20, -10); r.lk = number (bend["lk"], -20, 12, 3);
     if (bend["b"].size() > 0) fill (bend["b"], r.b, kKnots);
     table (how["slope"], r.slope);
+    r.free = number (how["free"], 0, 12, r.snare ? 2.5 : 0); r.drop = number (how["drop"], 0, .3, .04); r.curve = number (how["curve"], 0, 100); r.tail = number (how["tail"], 5, 1000, 120); r.main = number (how["main"], 0, 22050);
     for (int p = 0; p < kPatterns && p < how["vary"].size(); ++p) table (how["vary"][p], r.vary[(size_t) p]);
     if (const auto hat = j["notes"]; hat.isObject())
     {

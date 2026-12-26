@@ -97,7 +97,7 @@ public:
         compare.setTooltip ("Switch between the drum and the lane's sample, to compare them");
         for (int i = 0; i < (int) pt::DrumMaker::kinds().size(); ++i) kind.addItem (pt::DrumMaker::kinds()[(size_t) i].name, i + 1);
         kind.setTooltip ("What the drum behaves like: how its tone follows the strength, and how much hits differ. For a sound that is neither, try both. "
-                         "\"Crack stays\": soft hits keep their crack instead of losing it. \"Closed hat\" is for short metal, \"Open hat, cymbal\" for metal that rings on");
+                         "\"Crack stays\": soft hits keep their crack instead of losing it. \"Tom\" also suits congas and other drums with a note but no wires. \"Closed hat\" is for short metal, \"Open hat, cymbal\" for metal that rings on");
         strength.setRange (10, 100, 5);
         strength.setValue (80, juce::dontSendNotification);
         strength.setDoubleClickReturnValue (true, 80);
@@ -145,6 +145,21 @@ public:
 
     int wantedHeight() const { return proc.panelMore ? kRow * 2 + kSwitches : kRow; }
 
+    // "Floor Tom 2", "TomHi", "LTom" or "MIDTOM", but not "Phantom", "Custom" or "Bottom".
+    static bool namesTom (const juce::String& n)
+    {
+        using C = juce::CharacterFunctions;
+        for (int i = n.indexOfIgnoreCase ("tom"); i >= 0; i = n.indexOfIgnoreCase (i + 1, "tom"))
+        {
+            const auto before = i > 0 ? n[i - 1] : (juce::juce_wchar) ' ';
+            if (! C::isLetter (before) || (C::isUpperCase (n[i]) && C::isLowerCase (before))) return true;
+            const auto word = n.substring (0, i).toLowerCase().retainCharacters ("abcdefghijklmnopqrstuvwxyz _-");
+            for (auto* w : { "hi", "high", "lo", "low", "mid", "floor", "rack" }) if (word.endsWith (w)) return true;
+            if ((i == 1 || ! C::isLetter (n[i - 2])) && juce::String ("hlmfr").containsChar (C::toLowerCase (before))) return true;
+        }
+        return false;
+    }
+
     // After the lane, its drum or the project changed.
     void refresh()
     {
@@ -157,12 +172,13 @@ public:
             const auto n = ln.sample != nullptr ? ln.sample->name : ln.name;
             const bool snare = n.containsIgnoreCase ("sn") || n.containsIgnoreCase ("clap") || n.containsIgnoreCase ("rim")
                                || (lane() == 1 && ! n.containsIgnoreCase ("kick") && ! n.containsIgnoreCase ("bd"));
+            const bool tom = namesTom (n) || n.containsIgnoreCase ("conga") || n.containsIgnoreCase ("bongo") || n.containsIgnoreCase ("timbale");
             const bool closed = n.containsIgnoreCase ("cl") && ! n.containsIgnoreCase ("clap");
             const bool ringing = n.containsIgnoreCase ("crash") || n.containsIgnoreCase ("ride") || n.containsIgnoreCase ("cymb") || n.containsIgnoreCase ("china") || n.containsIgnoreCase ("splash")
                                  || (! closed && (n.containsIgnoreCase ("ohh") || n.containsIgnoreCase ("o-h") || (n.containsIgnoreCase ("hat") && n.containsIgnoreCase ("op"))));
             const bool hat = n.containsIgnoreCase ("hat") || n.containsIgnoreCase ("hh");
             using M = pt::DrumMaker;
-            kind.setSelectedId ((ringing ? (int) M::OpenHat : hat ? (int) M::ClosedHat : snare ? (int) M::Snare : 0) + 1, juce::dontSendNotification);
+            kind.setSelectedId ((ringing ? (int) M::OpenHat : hat ? (int) M::ClosedHat : tom ? (int) M::Tom : snare ? (int) M::Snare : 0) + 1, juce::dontSendNotification);
         }
         if (shownLane != lane() || attached != drum) { detach(); shownLane = lane(); if (drum) attach(); attached = drum; }
         name.setButtonText (ln.name);

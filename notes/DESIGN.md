@@ -133,8 +133,15 @@ BlastTracker II (libopenmpt). All planned features, with where each one stands:
   with the engine by `hats_check.py` (notes: the same wave, 31 to 46 dB down; whole hits within 1 dB on average). 65 to 85 us to
   start, 1.3 to 2.2 % of a core while one rings. Test: `run_hat_test.sh`.
 - **Closed hats** are ordinary recipes of tones and noise (`fit.py`), with `kind` "closed hat" and a behaviour of their own
-  (`behave.py`). `DrumMaker::kinds()` lists the menu; `Snare`, `ClosedHat` and `OpenHat` are places in it. Test:
+  (`behave.py`). `DrumMaker::kinds()` lists the menu; `Snare`, `Tom`, `ClosedHat` and `OpenHat` are places in it. Test:
   `run_closed_hat_test.sh`, checked against real hats by `closed_page.py`.
+- **Toms** are ordinary recipes too, `kind` "tom". Their file's `behaviour` says five more things, which any drum could use:
+  `free` (dB by which every overtone goes its own way), `drop` (how the pitch drop follows the strength), `curve` (the tone
+  changes fast right under a hard hit, `Recipe::felt()`), `tail` (how slowly tones may fade after the learned part) and `main`
+  (the main note, which keeps its level). Files without them play as before, bit for bit. `make.py` learns 1.2 s of a tom,
+  and the fit starts from the main note and its slide, measured from the wave (`main_note()` in `fit.py`).
+  `BLASTTRACKER_AT_ONCE=2` in the environment keeps `make.py` to two fits side by side (normally three).
+  Test: `run_tom_test.sh`, checked against real toms by `toms_check.py`; listening page `toms_page.py`.
 - **Two hits** (`Recipe::soft`, `twoHits`, file version 3): the same notes with a second level and fade each, and second noise,
   lift and droop, from a soft hit. `softly()` gives how far a hit is from the hard one (0) to the soft one (1), straight in dB,
   times Dynamics; harder or softer than both only changes the volume. Worked out once at the start of a hit, so it costs

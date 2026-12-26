@@ -1,8 +1,8 @@
 """One sample in, a drum for the plugin out. The plugin runs this in the background (Source/DrumMaker.h).   (bp-venv; the fitting itself runs in modifier-venv)
 python make.py <sample> <behaviour> <how hard the hit is, %> <name of the drum> <folder for the drum> <job folder> [<a soft hit of the same thing> <how hard that is, %>]
 sample: a sound file, or file.it:3 for sample 3 of a tracker song
-behaviour: 'muffled kick', 'open kick', 'snare' or 'even snare' (measure.py), 'closed hat' (behave.py; made like a kick, but nobody minds its low end), or 'open hat', which goes another way: hundreds of steady notes instead of tones (hats_open.py, hats_make.py), in about 15 seconds. Everything else is worked out from the sample, the same way for every sound:
-snares go the way of drop.py (three starts, wires, click), kicks the way of single.py and fits.sh (three starts). Sounds that live longer than .8 s are fitted for as long as they last, 5 s at most; for such a snare the fitter also has to find its loud, short tones next to the quiet, slow ones of its tail (LONG in fit.py).
+behaviour: 'muffled kick', 'open kick', 'snare' or 'even snare' (measure.py), 'tom' (behave.py; made like a kick), 'closed hat' (behave.py; also made like a kick, but nobody minds its low end), or 'open hat', which goes another way: hundreds of steady notes instead of tones (hats_open.py, hats_make.py), in about 15 seconds. Everything else is worked out from the sample, the same way for every sound:
+snares go the way of drop.py (three starts, wires, click), kicks the way of single.py and fits.sh (three starts). Sounds that live longer than .8 s are fitted for as long as they last, 5 s at most (a tom 1.2 s: after that it only fades evenly, which it goes on doing by itself, and fitting three seconds of it takes 25 minutes); for such a snare the fitter also has to find its loud, short tones next to the quiet, slow ones of its tail (LONG in fit.py).
 Tells how it's going in <job folder>/status.json: progress 0 - 1, text, seconds left, and at the end 'done' (the file) or 'error'. Stops when <job folder>/cancel appears or the program that started it is gone.
 Its work stays in ../out/recipe/made/ (never in git): <id>.npy (what it learned from), <id>.npz (recipe)."""
 import sys, os, re, json, time, subprocess, signal, numpy as np
@@ -19,7 +19,11 @@ class Job:
         o.p = max(o.p, p or 0.); o.text = text or o.text; e = time.time() - o.t
         if o.p > .12: left = e / o.p * (1 - o.p); o.left = left if o.left is None else .8 * o.left + .2 * left          # a slowly moving guess, so that it doesn't jump about
         f = o.folder + '/status.json'; json.dump(dict(progress=round(o.p, 3), text=o.text, left=None if o.left is None else round(o.left), seconds=round(e), **k), open(f + '.new', 'w')); os.replace(f + '.new', f)
-    def run(o, *a, log): p = subprocess.Popen([*AWAY, PY, *map(str, a)], cwd=HERE, env=ENV, stdout=open(log, 'w'), stderr=subprocess.STDOUT, start_new_session=True); o.kids.append(p); return p
+    def run(o, *a, log):
+        while sum(p.poll() is None for p in o.kids) >= int(os.environ.get('BLASTTRACKER_AT_ONCE') or 99):          # a limit for when the computer is busy with other things; normally none, and all three starts run side by side
+            if os.path.exists(o.folder + '/cancel') or os.getppid() != o.parent: raise Stop
+            time.sleep(.25)
+        p = subprocess.Popen([*AWAY, PY, *map(str, a)], cwd=HERE, env=ENV, stdout=open(log, 'w'), stderr=subprocess.STDOUT, start_new_session=True); o.kids.append(p); return p
     def wait(o, ps, watch=lambda: None):
         while any(p.poll() is None for p in ps):
             if os.path.exists(o.folder + '/cancel') or os.getppid() != o.parent: raise Stop
@@ -74,19 +78,20 @@ def make(o, sample, kind, at, label, folder, *soft):
     from drop import cut
     snare = 'snare' in kind; hat = kind == 'closed hat'; o.tell(.01, 'Reading the sample'); heard, info = look(o, sample, 'heard.wav')
     if kind == 'open hat': return make_hat(o, sample, at, label, folder, *soft)
-    most = length(heard); x, fin, stops = cut(sample, most=most); i = re.sub(r'\W+', '_', label)[:40] + time.strftime('_%m%d_%H%M%S'); os.makedirs(OUT, exist_ok=True); np.save(OUT + i + '.npy', x)
+    most = min(length(heard), 1.2 if kind == 'tom' else 5.); x, fin, stops = cut(sample, most=most); i = re.sub(r'\W+', '_', label)[:40] + time.strftime('_%m%d_%H%M%S'); os.makedirs(OUT, exist_ok=True); np.save(OUT + i + '.npy', x)
     if fin or snare: np.savez(OUT + i + '_fin.npz', stops=stops, **fin)
     if snare and most > .8: ENV['LONG_SNARE'] = '1'
+    if kind == 'tom': ENV['RINGS'] = '1'
     end = .84 if snare else .9; q = '../made/' + i; bad = False
     for starts in ((0, 1, 2), (0, 1, 2, 3, 4, 5)):          # the second round only if the low end isn't right yet
         new = starts[-3:]; logs = [f'{OUT}{i}_s{s}.log' for s in new]; lo, hi = (.02, end) if len(starts) == 3 else (o.p, o.p + .8 * (end + .06 - o.p)); text = 'Learning the sound' if len(starts) == 3 else 'Trying again: the low end is not right yet'
         ps = [o.run('fit.py', 'made/' + i, s, 5, 60, log=l) for s, l in zip(new, logs)]; far = [Fit(l) for l in logs]; o.wait(ps, lambda: o.tell(lo + (hi - lo) * float(np.mean([f() for f in far])), text))
         for p, l in zip(ps, logs):
             if p.returncode: raise Fail('The fit failed: ' + last(l)[:200])
-        l = f'{OUT}{i}_choose.log'; p = o.run('drop.py', 'choose hat' if hat else 'choose', q, *starts, log=l); o.wait([p])
-        if p.returncode not in (0, 3): raise Fail('Choosing the best fit failed: ' + last(l)[:200])
+        l = f'{OUT}{i}_choose.log'; p = o.run('drop.py', 'choose hat' if hat else 'choose tom' if kind == 'tom' else 'choose', q, *starts, log=l); o.wait([p])
+        if p.returncode not in (0, 3, 4): raise Fail('Choosing the best fit failed: ' + last(l)[:200])
         bad = p.returncode == 3
-        if not bad: break
+        if p.returncode == 0: break
     if snare:
         o.tell(end, 'Finding the wires and the click'); l = f'{OUT}{i}_finish.log'; p = o.run('drop.py', 'finish', q, at, log=l); o.wait([p], lambda: o.tell(min(.93, o.p + .004)))
         if p.returncode: raise Fail('Finding the wires failed: ' + last(l)[:200])

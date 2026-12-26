@@ -37,7 +37,8 @@ sample both happen in the plugin.
 | **How open a hat is** | One knob from closed to open, and a pedal that closes slowly instead of a sudden cut | Idea |
 | **Closed hats** | Their own entry in the menu. Made by the kick and snare fitter, so it takes a few minutes, not seconds: the open hat's way made every hit too much like the last. Soft hits lose a little at the very top, and every band varies by itself from hit to hit | In the plugin |
 | **Straight from a tracker file** | Drop an .it file on a lane and pick one of its samples. It plays at the speed the song uses most, and a drum made from it gets the old sample rate on the Crunch knob | In the plugin |
-| More drum types | More kinds of snare, then toms (on hold) | Agreed for snares, Idea for the rest |
+| **Toms** | Their own entry in the menu. Made like a kick, from the first 1.2 seconds; after that the drum goes on fading by itself at its own pace. On soft hits the main note stays and the stick's click and the high overtones go, most of it right under a hard hit. The pitch drop grows with the strength about twice as fast as a kick's, and the overtones differ freely from hit to hit. Takes about 5 to 10 minutes. Heavily processed samples can get too dull on soft hits: turn Dynamics down | In the plugin |
+| More drum types | More kinds of snare | Agreed |
 | Save and load recipes | Drum files (`.blastdrum`) in `~/dev/BlastTracker Drums`: pick one per lane, drop one in, or save your own version with its knobs. A project keeps its own copy | In the plugin |
 
 ### Main knobs, one set per lane
@@ -166,7 +167,7 @@ libopenmpt and reuses this plugin's pattern editor. The drum machine stays simpl
 2. ~~Make recipes from inside the plugin~~: done the same day. It runs the lab's fitter in the background, so it needs this
    computer's lab folder and Python. That's fine for now, but a released version would need the fitter built in.
 3. **The rest of the drum machine list.**
-4. ~~Closed hats~~, **an "open" knob, then toms.** Open hats and cymbals turned out to be the easy ones: they are hundreds of steady notes.
+4. ~~Closed hats~~, ~~toms~~, **an "open" knob.** Open hats and cymbals turned out to be the easy ones: they are hundreds of steady notes.
 
 A trained network that guesses recipes is only worth adding if it beats the simple rules we have now.
 
