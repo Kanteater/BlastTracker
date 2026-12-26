@@ -16,7 +16,7 @@ struct DrumData
     juce::NamedValueSet start;          // knob settings the drum starts with
     juce::File file;
     bool snare = false;
-    juce::String kind;                  // kick, snare or open hat
+    juce::String kind;                  // kick, snare, closed hat or open hat
 };
 
 namespace drumfile

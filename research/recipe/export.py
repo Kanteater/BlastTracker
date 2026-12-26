@@ -19,7 +19,7 @@ def opened(n, kind=None, at=None):
 def export(n, label, folder, kind=None, at=None):
     r, kind, at, kw, fin, start = opened(n, kind, at); nk = len(knots(r['n'])); w = kw.get('w'); c = kw.get('click'); f = np.exp(num(r['lf'])); d = np.exp(num(r['ld'])); C = num(r['c']); order = np.argsort(-(C ** 2).sum(1) / d); g = spots(f, r); pad = lambda v: np.pad(v, ((0, 0), (0, max(0, nk - v.shape[1]))), mode='edge')[:, :nk]; G = num(r['G'])
     if kw.get('typical') is not None: G = G + pad(kw['typical'])
-    o = dict(format='BlastTracker drum', version=1, name=label, kind='snare' if 'snare' in kind else 'kick', at=at, stretch=R(kw.get('stretch') or 1.), dur=R((r['n'] - LEAD) / SR), knots=nk,
+    o = dict(format='BlastTracker drum', version=1, name=label, kind='snare' if 'snare' in kind else kind if 'hat' in kind else 'kick', at=at, stretch=R(kw.get('stretch') or 1.), dur=R((r['n'] - LEAD) / SR), knots=nk,
              tones=[dict(f=R(f[i], 8), d=R(d[i], 6), c=R(C[i], 6), share=R(num(share(r))[i], 6), group=int(g[i]), g=R(G[i])) for i in order], noise=R(num(r['E'])), tau=R(np.exp(num(r['ltau'])), 7), push=R(num(r['push']), 6), bend=dict(lB=R(num(r['lB']), 7), lk=R(num(r['lk']), 7), **(dict(b=R(num(r['b']))) if 'b' in r else {})),
              behaviour=dict(slope=R(_B[kind + '|slope']), vary=R(_B[kind + '|vary'].reshape(-1, len(FM), len(MM)))))
     if w: o['wires'] = dict(on=R(w['on'], 7), f0=R(w['f0'], 7), half=R(w['half'], 7), depth=R(w['depth']), phase=R(w['phase']), **{k: R(pad(w[k])) for k in ('crack', 'wire') if k in w})

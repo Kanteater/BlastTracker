@@ -169,3 +169,19 @@ splash 6.6 / 5.6 / 4.8; ride 3.5 / 2.9 / 2.7; crash 3.6 / 2.9 / 3.2; bell 5.6 / 
 - Hits between, down to -21 dB (one hit / recording turned down / two hits): splash 6.6 / 5.6 / 4.5; bell 5.6 / 4.9 / 3.5; dp open 4.0 / 3.8 / 3.6; ride 3.5 / 2.9 / 2.9; china 3.7 / 3.0 / 2.1; crash 2 7.0 / 6.0 / 5.0; crash 3.9 / 3.2 / 2.8; china 2 6.9 / 6.9 / 5.5; sizzle 3.6 / 3.0 / 3.0; rusty open 3.1 / 2.7 / 2.8; unruly open 3.8 / 3.9 / 4.1.
 - The plugin's engine against the lab: the notes the same wave (-31 to -58 dB), whole hits 0.5-1.5 dB off, a little quiet (-0.1 to -1.1). Starting a hit 54-72 us, .9-1.5 % of a core.
 - The user's three hats, old -> new against real hits of the same strength: Rusty 3.1 -> 2.8 (softest 2.9 -> 1.8), dp 3.6 -> 3.3 (4.4 -> 2.7), Unruly 3.7 -> 3.6 (softest 6.7 -> 3.0, but 9-12 dB down 3.8 -> 4.6: this hat changes late, a straight line is too early). The one-hit versions are in `out/recipe/hats/one-hit/`.
+
+### Closed hats in the plugin (25 December 2026, `closed_two_ways.py`, `closed_fit.py`, `closed_page.py`, page "Closed hats")
+Three ways, learned from one real hit, against real hits they never heard (dB off by band and moment; echo-free / Rusty / Unruly closed):
+| | the hit rebuilt | new equal hits | softer hits |
+|---|---|---|---|
+| Fitter (`fit.py`) with the averaged setting, own kit left out | 1.2 / 1.1 / 1.3 | 1.7 / 2.1 / 2.0 | 3.0 / 3.2 / 4.7 |
+| Open hat's way, 1000 notes | 3.5 / 1.6 / 1.3 | 3.6 / 2.4 / 1.9 | 5.0 / 3.7 / 3.1 |
+| The same from two hits | 3.6 / 1.6 / 1.3 | 3.3 / 2.4 / 2.3 | 3.0 / 3.7 / 2.9 |
+| Recording turned down | | | 3.2 / 3.3 / 3.0 |
+
+- **The fitter it is.** The open hat's way is quicker (1 s) but makes equal hits alike by 0.6-0.86 above 1.7 kHz; real ones 0.02-0.47, the fitter 0-0.25.
+- **The averaged closed hat setting proposed above is not used.** With the fitter, softer hits: volume only 3.6 / 3.5 / 3.1, half the setting 3.1 / 3.3 / 3.7, all of it 2.9 / 3.2 / 4.5, the open hats' rule (2 dB more per 10 dB over 8 kHz) 3.2 / 3.2 / 3.3. The rule is best on average (3.2) and never far off. Three hats are few.
+- Equal hits: every band by itself, 1 dB; the plugin has room for eight patterns, so 200-450 Hz share one.
+- Not tried: a soft hit as well for closed hats. From the numbers above it would gain little.
+- **As the plugin plays them** (made by `make.py`, "struck at" 80 %, rule and variation as shipped), new equal hits / softer hits / the recording turned down: echo-free 1.5 / 3.0 / 3.2, Rusty closed 2.0 / 3.0 / 3.3, Unruly closed 2.3 / 3.4 / 3.0, Rusty tight 1.6 / 3.1 / 3.1, Unruly tight 1.8 / 2.6 / 2.1, SM tight (private test, played no part in the rule) 1.8 / 3.4 / 3.6. So on soft hits it is as close as the recording turned down, not closer; real equal hits are 1.0-1.4 apart.
+- Took 5 to 7 minutes each for .5-.8 s of sound with two being made at once and tests running; the song's .08 s hat (jmind.it, C-Hihat) 74 s, 0.9-1.6 dB from its sample.
