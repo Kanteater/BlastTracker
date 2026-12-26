@@ -88,7 +88,7 @@ public:
         reset.setTooltip ("Put every knob back to where this drum starts");
         save.setTooltip ("Save this drum with the knobs as they are now");
         more.setTooltip ("Show the other knobs");
-        makeIt.setTooltip ("Work out a drum with knobs from this sample. It takes a few minutes in the background, an open hat less than one; you can keep playing");
+        makeIt.setTooltip ("Work out a drum with knobs from this sample. It takes a few minutes in the background, an open hat or cymbal less than one; you can keep playing");
         makeIt.setColour (juce::TextButton::buttonColourId, pt::colours::barRow.brighter (0.3f));
         softHit.setTooltip ("A soft hit of the same hat or cymbal, if you have one. Soft hits then ring the way the real one does, and everything between is worked out. "
                             "Best is a clearly soft hit, but not the very softest. You can also drop the file here");
@@ -97,7 +97,7 @@ public:
         compare.setTooltip ("Switch between the drum and the lane's sample, to compare them");
         for (int i = 0; i < (int) pt::DrumMaker::kinds().size(); ++i) kind.addItem (pt::DrumMaker::kinds()[(size_t) i].name, i + 1);
         kind.setTooltip ("What the drum behaves like: how its tone follows the strength, and how much hits differ. For a sound that is neither, try both. "
-                         "\"Crack stays\": soft hits keep their crack instead of losing it. \"Open hat, cymbal\" is for anything metal that rings on; a closed hat isn't");
+                         "\"Crack stays\": soft hits keep their crack instead of losing it. \"Closed hat\" is for short metal, \"Open hat, cymbal\" for metal that rings on");
         strength.setRange (10, 100, 5);
         strength.setValue (80, juce::dontSendNotification);
         strength.setDoubleClickReturnValue (true, 80);
@@ -160,7 +160,9 @@ public:
             const bool closed = n.containsIgnoreCase ("cl") && ! n.containsIgnoreCase ("clap");
             const bool ringing = n.containsIgnoreCase ("crash") || n.containsIgnoreCase ("ride") || n.containsIgnoreCase ("cymb") || n.containsIgnoreCase ("china") || n.containsIgnoreCase ("splash")
                                  || (! closed && (n.containsIgnoreCase ("ohh") || n.containsIgnoreCase ("o-h") || (n.containsIgnoreCase ("hat") && n.containsIgnoreCase ("op"))));
-            kind.setSelectedId (ringing ? 5 : snare ? 3 : 1, juce::dontSendNotification);
+            const bool hat = n.containsIgnoreCase ("hat") || n.containsIgnoreCase ("hh");
+            using M = pt::DrumMaker;
+            kind.setSelectedId ((ringing ? (int) M::OpenHat : hat ? (int) M::ClosedHat : snare ? (int) M::Snare : 0) + 1, juce::dontSendNotification);
         }
         if (shownLane != lane() || attached != drum) { detach(); shownLane = lane(); if (drum) attach(); attached = drum; }
         name.setButtonText (ln.name);

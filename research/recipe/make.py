@@ -1,7 +1,7 @@
 """One sample in, a drum for the plugin out. The plugin runs this in the background (Source/DrumMaker.h).   (bp-venv; the fitting itself runs in modifier-venv)
 python make.py <sample> <behaviour> <how hard the hit is, %> <name of the drum> <folder for the drum> <job folder> [<a soft hit of the same thing> <how hard that is, %>]
 sample: a sound file, or file.it:3 for sample 3 of a tracker song
-behaviour: 'muffled kick', 'open kick', 'snare' or 'even snare' (measure.py), or 'open hat', which goes another way: hundreds of steady notes instead of tones (hats_open.py, hats_make.py), in about 15 seconds. Everything else is worked out from the sample, the same way for every sound:
+behaviour: 'muffled kick', 'open kick', 'snare' or 'even snare' (measure.py), 'closed hat' (behave.py; made like a kick, but nobody minds its low end), or 'open hat', which goes another way: hundreds of steady notes instead of tones (hats_open.py, hats_make.py), in about 15 seconds. Everything else is worked out from the sample, the same way for every sound:
 snares go the way of drop.py (three starts, wires, click), kicks the way of single.py and fits.sh (three starts). Sounds that live longer than .8 s are fitted for as long as they last, 5 s at most; for such a snare the fitter also has to find its loud, short tones next to the quiet, slow ones of its tail (LONG in fit.py).
 Tells how it's going in <job folder>/status.json: progress 0 - 1, text, seconds left, and at the end 'done' (the file) or 'error'. Stops when <job folder>/cancel appears or the program that started it is gone.
 Its work stays in ../out/recipe/made/ (never in git): <id>.npy (what it learned from), <id>.npz (recipe)."""
@@ -72,7 +72,7 @@ def make_hat(o, sample, at, label, folder, soft=None, soft_at=20.):
     o.tell(1., 'Done', done=file, note=', '.join(note)); print(file, f'{time.time() - o.t:.0f} s', note)
 def make(o, sample, kind, at, label, folder, *soft):
     from drop import cut
-    snare = 'snare' in kind; o.tell(.01, 'Reading the sample'); heard, info = look(o, sample, 'heard.wav')
+    snare = 'snare' in kind; hat = kind == 'closed hat'; o.tell(.01, 'Reading the sample'); heard, info = look(o, sample, 'heard.wav')
     if kind == 'open hat': return make_hat(o, sample, at, label, folder, *soft)
     most = length(heard); x, fin, stops = cut(sample, most=most); i = re.sub(r'\W+', '_', label)[:40] + time.strftime('_%m%d_%H%M%S'); os.makedirs(OUT, exist_ok=True); np.save(OUT + i + '.npy', x)
     if fin or snare: np.savez(OUT + i + '_fin.npz', stops=stops, **fin)
@@ -83,7 +83,7 @@ def make(o, sample, kind, at, label, folder, *soft):
         ps = [o.run('fit.py', 'made/' + i, s, 5, 60, log=l) for s, l in zip(new, logs)]; far = [Fit(l) for l in logs]; o.wait(ps, lambda: o.tell(lo + (hi - lo) * float(np.mean([f() for f in far])), text))
         for p, l in zip(ps, logs):
             if p.returncode: raise Fail('The fit failed: ' + last(l)[:200])
-        l = f'{OUT}{i}_choose.log'; p = o.run('drop.py', 'choose', q, *starts, log=l); o.wait([p])
+        l = f'{OUT}{i}_choose.log'; p = o.run('drop.py', 'choose hat' if hat else 'choose', q, *starts, log=l); o.wait([p])
         if p.returncode not in (0, 3): raise Fail('Choosing the best fit failed: ' + last(l)[:200])
         bad = p.returncode == 3
         if not bad: break

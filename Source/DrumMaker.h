@@ -14,14 +14,15 @@ class DrumMaker : private juce::Thread, private juce::AsyncUpdater
 public:
     // What the drum borrows from real ones: how its tone follows the strength, how hits differ.
     struct Kind { const char* id; const char* name; };
-    static const std::array<Kind, 5>& kinds()
+    static const std::array<Kind, 6>& kinds()
     {
-        static const std::array<Kind, 5> k { { { "muffled kick", "Kick" }, { "open kick", "Kick, open" }, { "snare", "Snare" }, { "even snare", "Snare, crack stays" },
-                                                 { "open hat", "Open hat, cymbal" } } };
+        static const std::array<Kind, 6> k { { { "muffled kick", "Kick" }, { "open kick", "Kick, open" }, { "snare", "Snare" }, { "even snare", "Snare, crack stays" },
+                                                 { "closed hat", "Closed hat" }, { "open hat", "Open hat, cymbal" } } };
         return k;
     }
 
-    static bool isHat (int kind) { return kind == (int) kinds().size() - 1; }
+    enum { Snare = 2, ClosedHat = 4, OpenHat = 5 };          // places in the list
+    static bool isHat (int kind) { return kind == OpenHat; }          // one that rings on, and can learn from a soft hit
 
     struct State
     {

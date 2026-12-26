@@ -34,7 +34,7 @@ int main (int argc, char** argv)
     // Make one, and see what happens to something that is no hat
     check (load (4, argv[1]) && load (5, argv[2]), "samples load"); const auto name = p.lane (4).name;
     p.selectedLane = 4; p.panelOpen = p.panelMore = true; ++p.songVersion; picture ("hat_ready.png");
-    const double t0 = now(); check (p.makeLaneDrum (4, 4, 80).isEmpty() && p.makeLaneDrum (5, 4, 80).isEmpty(), "both are taken on");
+    const double t0 = now(); check (p.makeLaneDrum (4, pt::DrumMaker::OpenHat, 80).isEmpty() && p.makeLaneDrum (5, pt::DrumMaker::OpenHat, 80).isEmpty(), "both are taken on");
     while (now() - t0 < 90 && (p.makerState (4).what == S::Working || p.makerState (4).what == S::Waiting || p.makerState (5).what == S::Working || p.makerState (5).what == S::Waiting)) messages (.1);
     messages (.5); std::cout << "      two took " << juce::String (now() - t0, 0) << " s; " << message << std::endl;
     const auto* d = p.lane (4).drum.get();
@@ -85,10 +85,10 @@ int main (int argc, char** argv)
         { juce::AudioBuffer<float> none (1, 20000); none.clear(); std::unique_ptr<juce::OutputStream> os (silent.createOutputStream().release()); juce::WavAudioFormat f; auto w = f.createWriterFor (os, juce::AudioFormatWriterOptions().withSampleRate (44100).withNumChannels (1).withBitsPerSample (16)); w->writeFromAudioSampleBuffer (none, 0, 20000); }
         auto wait = [&] { const double t = now(); while (now() - t < 90 && (p.makerState (6).what == S::Working || p.makerState (6).what == S::Waiting)) messages (.1); messages (.5); return now() - t; };
         p.loadLaneSample (6, hard); p.selectedLane = 6; ++p.songVersion; picture ("two_empty.png");
-        check (p.softSample (6) == nullptr && ! p.setSoftSample (6, drums.getSiblingFile ("nothing.wav")) && p.setSoftSample (6, silent) && p.makeLaneDrum (6, 4, 90, 20).isEmpty(), "a silent soft hit is taken on"); wait();
+        check (p.softSample (6) == nullptr && ! p.setSoftSample (6, drums.getSiblingFile ("nothing.wav")) && p.setSoftSample (6, silent) && p.makeLaneDrum (6, pt::DrumMaker::OpenHat, 90, 20).isEmpty(), "a silent soft hit is taken on"); wait();
         check (p.makerState (6).what == S::Failed && p.makerState (6).text.containsIgnoreCase ("soft"), "and refused with a reason: " + p.makerState (6).text); ++p.songVersion; picture ("two_failed.png");
         check (p.setSoftSample (6, quiet), "a soft hit loads"); const int at = p.likelySoftStrength (6, 90); check (at >= 0 && at <= 30, "its strength is guessed: " + juce::String (at) + " %"); ++p.songVersion; picture ("two_ready.png");
-        check (p.makeLaneDrum (6, 4, 90, at).isEmpty(), "the pair is taken on"); const double took = wait(); const auto* two = p.lane (6).drum.get();
+        check (p.makeLaneDrum (6, pt::DrumMaker::OpenHat, 90, at).isEmpty(), "the pair is taken on"); const double took = wait(); const auto* two = p.lane (6).drum.get();
         check (two != nullptr && two->recipe.twoHits && std::abs (two->recipe.soft.at - at) < .5, "it becomes a drum with two hits (" + juce::String (took, 0) + " s), " + p.makerState (6).text);
         if (two != nullptr)
         {

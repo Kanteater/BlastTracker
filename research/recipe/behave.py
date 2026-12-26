@@ -5,6 +5,8 @@ from engine import *
 from bands import FM, MM
 import wires as W, tick as K, ring
 OUT = os.path.dirname(os.path.abspath(__file__)) + '/../out/recipe/'; _B = dict(np.load(OUT + 'behaviour.npz')) if os.path.exists(OUT + 'behaviour.npz') else {}
+_B['closed hat|slope'] = np.zeros((len(FM), len(MM))); _B['closed hat|slope'][-1] = .2          # soft hits lose 2 dB more per 10 dB over 8 kHz, as on open hats. The average of three real closed hats foretold a fourth worse than this (closed_two_ways.py, hats.md)
+_B['closed hat|vary'] = np.array([[[float(b in p)] * len(MM) for b in range(len(FM))] for p in ((4, 5), (6,), (7,), (8,), (9,), (10,), (11,), (12,))]).reshape(8, -1)          # equal hits: every band by itself, 1 dB; the plugin has room for eight patterns
 def field(tab, f, t, stretch=1.):
     """a setting's table (band x moment) at any pitch and time. stretch: a sound that lives longer than a drum lives through the same story more slowly (the first 10 ms stay the strike)"""
     t = np.where(t < .01, t, .01 * (np.maximum(t, .01) / .01) ** (np.log(.15 / .01) / np.log(max(.15 * stretch, .011) / .01))); a = np.interp(np.log(np.maximum(f, 1)), np.log(FM), np.arange(len(FM))); b = np.interp(np.log(t + .002), np.log(MM + .002), np.arange(len(MM)))

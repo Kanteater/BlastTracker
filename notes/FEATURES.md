@@ -26,7 +26,7 @@ sample both happen in the plugin.
 | Feature | What it does | Status |
 |---|---|---|
 | Drop in one sample | One hit is enough. Drop it on a lane, press "Make a drum", and the computer builds a recipe that matches it in the background: about a minute for a short sound, up to five or so for a real snare or a long boom, more when the computer is busy | In the plugin |
-| "What kind of drum is this?" | You pick the behavior it borrows: kick (muffled), open kick, two kinds of snare (the crack fades on soft hits, or it stays), and open hat or cymbal | In the plugin |
+| "What kind of drum is this?" | You pick the behavior it borrows: kick (muffled), open kick, two kinds of snare (the crack fades on soft hits, or it stays), closed hat, and open hat or cymbal | In the plugin |
 | "How hard was this hit?" | Where your sample sits in the velocity range, usually about 80%. The engine works out softer *and* harder hits from there | In the plugin |
 | Reads old samples | Spots flat, clipped tops by itself and sets the Clipping knob. The old sample rate is read too, if the sample comes straight from a tracker file | In the plugin |
 | **Drum or sample** | Switch a lane between the finished drum and the sample it came from, to compare them | In the plugin |
@@ -35,9 +35,9 @@ sample both happen in the plugin.
 | **A soft hit as well** | For open hats and cymbals: add a second sample, a soft hit of the same thing. On soft hits the hiss then dies down and the bell-like ringing stays, the way that cymbal really does it, and everything between is worked out. Best is a hit at most 21 dB quieter than the hard one (what 0 to 100 % spans). With one sample it works as before | In the plugin (the lab version was "a clear improvement") |
 | **How bell-like a soft hit is** | A knob for hats and cymbals made from one sample | Idea |
 | **How open a hat is** | One knob from closed to open, and a pedal that closes slowly instead of a sudden cut | Idea |
-| **Closed hats** | The kick and snare fitter already makes them well (page "First hats"); what's missing is their own entry in the menu, with the behavior measured on three real ones | Idea |
+| **Closed hats** | Their own entry in the menu. Made by the kick and snare fitter, so it takes a few minutes, not seconds: the open hat's way made every hit too much like the last. Soft hits lose a little at the very top, and every band varies by itself from hit to hit | In the plugin |
 | **Straight from a tracker file** | Drop an .it file on a lane and pick one of its samples. It plays at the speed the song uses most, and a drum made from it gets the old sample rate on the Crunch knob | In the plugin |
-| More drum types | More kinds of snare, closed hats, then toms (on hold) | Agreed for snares, Idea for the rest |
+| More drum types | More kinds of snare, then toms (on hold) | Agreed for snares, Idea for the rest |
 | Save and load recipes | Drum files (`.blastdrum`) in `~/dev/BlastTracker Drums`: pick one per lane, drop one in, or save your own version with its knobs. A project keeps its own copy | In the plugin |
 
 ### Main knobs, one set per lane
@@ -166,7 +166,7 @@ libopenmpt and reuses this plugin's pattern editor. The drum machine stays simpl
 2. ~~Make recipes from inside the plugin~~: done the same day. It runs the lab's fitter in the background, so it needs this
    computer's lab folder and Python. That's fine for now, but a released version would need the fitter built in.
 3. **The rest of the drum machine list.**
-4. **Closed hats, an "open" knob, then toms.** Open hats and cymbals turned out to be the easy ones: they are hundreds of steady notes.
+4. ~~Closed hats~~, **an "open" knob, then toms.** Open hats and cymbals turned out to be the easy ones: they are hundreds of steady notes.
 
 A trained network that guesses recipes is only worth adding if it beats the simple rules we have now.
 
