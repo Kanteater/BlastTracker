@@ -245,7 +245,7 @@ private:
 struct Recipe
 {
     // tones: pitch, fade speed, size and phase, share of the pitch drop, and a volume curve on top (dB at the knots)
-    struct Tone { double f = 100, d = 10, c0 = 0, c1 = 0, share = 1; Row g {}; int group = 0; double slope = 0; };
+    struct Tone { double f = 100, d = 10, c0 = 0, c1 = 0, share = 1; Row g {}; int group = 0; double slope = 0, own = 1; };          // own: how much of `free` it takes
     std::vector<Tone> tones;
     int nk = kKnots, groups = 0;          // how many knots the curves have
     double dur = 0.8;                     // how much of the sound the fitter heard (s)
@@ -260,6 +260,21 @@ struct Recipe
     std::array<Table, kPatterns> vary {};
     double at = 80, stretch = 1;          // how hard the fitted hit was (%); how much longer than a drum the sound lives
     bool snare = false;
+    double free = 0;                      // dB by which every overtone goes its own way from hit to hit
+    double drop = .04;                    // how the pitch drop follows the strength, log10 per dB
+    double curve = 0;                     // dB; the tone changes fast right under a hard hit and ever less below (0 = evenly)
+
+    double tail = 120;                    // after the part the fitter heard, tones go on fading at least this fast, dB/s
+
+    // A hit d dB above or below the fitted one, as the tone feels it: the same 20 dB over the whole range, but most of
+    // them right under a hard hit. 80 %, where most samples are, counts as hard; above it the tone goes on evenly.
+    double felt (double d) const
+    {
+        if (curve <= 0) return d;
+        auto b = [this] (double q) { return q > 0 ? q : -20.0 * (1.0 - std::exp (q / curve)) / (1.0 - std::exp (-20.0 / curve)); };
+        const double here = std::min (0.0, .21 * (at - 80.0));
+        return b (d + here) - b (here);
+    }
 
     // An open hat or cymbal: up to a thousand steady notes, each fading by itself (hats_open.py). Kept
     // apart from the tones: they have no pitch drop and no curves of their own, only one per band
@@ -291,7 +306,7 @@ struct Recipe
     // worked out by prepare()
     std::array<int, kKnots> mj {}; std::array<double, kKnots> mv {};
     double clickU = 0; int clickJ = 0, clickPeak = 0;
-    double strongest = 190;
+    double strongest = 190, main = 0;     // main: the main note's pitch if the file says it, else the strongest tone's
 
     static double slopeOf (const float* q, int n)
     {
@@ -322,6 +337,18 @@ struct Recipe
         {
             t.slope = slopeOf (t.g.data(), nk);
             if (const double a = std::hypot (t.c0, t.c1); a > most) { most = a; strongest = t.f; }
+        }
+        if (main > 0)
+        {
+            strongest = main;
+            // a tone that carries much of the drum hardly differs from hit to hit, or the loudness would jump about
+            auto size = [] (const Tone& t) { return 10.0 * std::log10 ((t.c0 * t.c0 + t.c1 * t.c1) / std::max (t.d, 1e-3) + 1e-30); };
+            double top1 = -400; for (const auto& t : tones) top1 = std::max (top1, size (t));
+            for (auto& t : tones)
+            {
+                double spot = -400; for (const auto& u : tones) if (u.group == t.group) spot = std::max (spot, size (u));
+                t.own = std::clamp (.1 + (top1 - spot) / 12.0, 0.0, 1.0);
+            }
         }
         if (notes.size() > (size_t) kMaxNotes) notes.resize ((size_t) kMaxNotes);
         for (auto& n : notes) n.band = (int) std::clamp (std::round (3.0 * std::log2 (n.f / 25.0)), 0.0, kBands - 1.0);
@@ -596,6 +623,7 @@ public:
 
         // --- what this strength and this hit change (dB by pitch and moment) --------
         Table all, still, wiry;
+        const double toneD = k.dynamics * r.felt (d);
         const double f0 = r.wires ? r.f0 * pitch : r.strongest * pitch;
         for (int f = 0; f < kFreqs; ++f)
         {
@@ -604,7 +632,7 @@ public:
             {
                 double pat = 0;
                 for (int j = 0; j < kPatterns; ++j) pat += (r.snare ? tame (zp[(size_t) j]) : zp[(size_t) j]) * r.vary[(size_t) j][(size_t) f][(size_t) m];
-                all[(size_t) f][(size_t) m] = k.dynamics * d * r.slope[(size_t) f][(size_t) m] + vary * pat;
+                all[(size_t) f][(size_t) m] = toneD * r.slope[(size_t) f][(size_t) m] + vary * pat;
                 still[(size_t) f][(size_t) m] = all[(size_t) f][(size_t) m] - steady * vary * pat;
             }
             wiry[(size_t) f] = all[(size_t) f]; wiry[(size_t) f][0] = wiry[(size_t) f][1];          // the wires' story starts when they do
@@ -721,10 +749,10 @@ public:
         }
 
         // --- the tones -------------------------------------------------------------
-        const double free = r.snare ? 2.5 : 0.0;
+        const double free = r.free;
         const double slideNow = k.slide * (std::pow (10.0, .1 * (d + .21 * (r.at - 100.0))) - std::pow (10.0, .021 * (r.at - 100.0)));
         const double level = k.wires <= -30 ? -35.0 : k.wires;
-        lB = r.lB + std::log (std::max (k.bend, 1e-4)) + .04 * std::log (10.0) * d * (k.follow ? 1.0 : 0.0); lk = std::exp (r.lk);
+        lB = r.lB + std::log (std::max (k.bend, 1e-4)) + r.drop * std::log (10.0) * d * (k.follow ? 1.0 : 0.0); lk = std::exp (r.lk);
         for (int i = 0; i < kKnots; ++i) bendB[(size_t) i] = (float) curve (r.b, i);
         const double b0 = bendAt (0); q0 = b0; qNow = 0;
         nTones = 0; nSquare = 0;
@@ -736,9 +764,9 @@ public:
             const double f = t.f * pitch; if (f > nyquist) continue;
             const int j = nTones;
             const double dd = 8.685889638065037 * t.d, o = w ? ownShare (f) : 0.0, away = std::log2 (f / f0);
-            const double go = free * vary * tame (zg[(size_t) t.group]) * smooth (std::abs (away) / .4 - .25);
+            const double go = free * t.own * vary * tame (zg[(size_t) t.group]) * smooth (std::abs (away) / .4 - .25);
             const double base = 20.0 * std::log10 (std::hypot (t.c0, t.c1) + 1e-30) + tone + felt (t.f) + d + go;
-            const double fall = std::min (t.slope - dd, -120.0) + dd, up = .85 / (1.0 + std::pow (2000.0 / f, 4.0));
+            const double fall = std::min (t.slope - dd, -r.tail) + dd, up = .85 / (1.0 + std::pow (2000.0 / f, 4.0));
             const double qOn = off ? toneAt (t, dd, r.on, r.nk) : 0.0, nearF0 = off ? std::exp (-std::pow (away / .3, 4.0)) : 0.0;
             int fi; double fu; place13 (f, fi, fu);
             for (int i = 0; i < kKnots; ++i)
