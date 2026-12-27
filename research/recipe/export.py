@@ -1,6 +1,6 @@
 """Fitted drums -> files the plugin loads (Source/DrumFile.h): only numbers, no audio.   python export.py <folder> [name ...]   (modifier-venv)
 Each file holds one recipe, the behaviour it borrows (the same tables for every drum of its kind), the settings it starts with, and readings of how loud its hits come out, so that the plugin can keep loudness apart from tone. Those readings only ever set the volume."""
-import sys, os, json; from behave import *; from behave import _B, HOW; from drop import open_, mine, ends, DRIVE, OUT as DROP; from scipy.signal import resample_poly, lfilter
+import sys, os, json; from behave import *; from behave import _B, HOW; from drop import open_, mine, ends, OUT as DROP; from scipy.signal import resample_poly, lfilter
 KICKS = dict(sm='Kick, SM Drums', groove='Kick, Groove Bias', kick='Kick, Rock', jmind='Kick, jmind.it', demon='Kick, demon.it', explosion='Explosion as a kick')
 SNARES = dict(dry='Snare, Dynamic Percussion', snare='Snare, 14x8 birch', snsm='Snare, SM Drums', naked='Snare, Naked Drums', rusty='Snare, Big Rusty', unruly='Snare, Unruly', znare_c='Znare', znare_a='Znare, made at A-4', fl808='Snare, FL 808', fl909='Snare, FL 909', flind='Snare, FL Industrial 3', flmetal='Snare, FL HQ Metal', flring='Snare, FL Ring Snare')
 DRIVES = (-6, 0, 6, 12, 18, 24); P = tuple(range(0, 101, 10))
@@ -26,8 +26,8 @@ def export(n, label, folder, kind=None, at=None):
     if c: o['click'] = dict(at=R(c['at'], 7), db=R(c['db']), bed=R(pad(c['bed'])))
     q = {k: R(fin[k], 6) for k in ('top', 'rate', 'bits') if k in fin}
     if q: o['finish'] = q
-    if 'top' in q: start['clip'] = 6 + DRIVE
-    if 'rate' in q: start['crunch'] = 50.
+    if 'top' in q: start['clip'] = 0.          # both off: the drum has learned the sample's own clipping and grit already, up here they would come on top of it
+    if 'rate' in q: start['crunch'] = 0.
     if w: start.setdefault('choke', 100 * kw['choke']); start.setdefault('crack', 100 * kw['loud']); start.setdefault('slide', 100 * kw['slide']); start.setdefault('dynamics', 100 * kw['amount'])
     # how loud: the average of a few hits at every strength, clean and into the ceiling
     z = handles(r, sec=max(.8, (r['n'] - LEAD) / SR), tail=HOW.get(kind, {}).get('tail', 120.)); top = q.get('top', .5); H = {}; pk = []

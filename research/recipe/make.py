@@ -72,7 +72,7 @@ def make_hat(o, sample, at, label, folder, soft=None, soft_at=20.):
     if os.path.exists(o.folder + '/cancel'): raise Stop
     i = re.sub(r'\W+', '_', label)[:40] + time.strftime('_%m%d_%H%M%S'); os.makedirs(OUT, exist_ok=True); np.save(OUT + i + '.npy', x); np.savez(OUT + i + '.npz', **r)
     if soft: np.save(OUT + i + '_soft.npy', y)
-    o.tell(.8, 'Writing the drum'); file, name = free(folder, label); hats_make.write(r, name, folder, at, fin, soft_at); note = ['cut off while it still sounds'] * bool(stops) + ['clipping found, put on the Clipping knob'] * ('top' in fin) + ['the two samples have little in common, listen closely'] * bool(soft and r['both'] < .25 * len(r['N']))
+    o.tell(.8, 'Writing the drum'); file, name = free(folder, label); hats_make.write(r, name, folder, at, fin, soft_at); note = ['cut off while it still sounds'] * bool(stops) + ['clipping found and learned with the sound'] * ('top' in fin) + ['the two samples have little in common, listen closely'] * bool(soft and r['both'] < .25 * len(r['N']))
     o.tell(1., 'Done', done=file, note=', '.join(note)); print(file, f'{time.time() - o.t:.0f} s', note)
 def make(o, sample, kind, at, label, folder, *soft):
     from drop import cut
@@ -97,7 +97,7 @@ def make(o, sample, kind, at, label, folder, *soft):
         if p.returncode: raise Fail('Finding the wires failed: ' + last(l)[:200])
     o.tell(.93, 'Writing the drum'); file, name = free(folder, label); l = f'{OUT}{i}_export.log'; p = o.run('make.py', 'write', q if snare else 'made/' + i, name, folder, kind, at, log=l); o.wait([p], lambda: o.tell(min(.99, o.p + .003)))
     if p.returncode or not os.path.exists(file): raise Fail('Writing the drum failed: ' + last(l)[:200])
-    note = [f'cut off while it still sounds'] * bool(stops) + ['clipping found, put on the Clipping knob'] * ('top' in fin) + ['the low end is not quite right, listen closely'] * bad
+    note = [f'cut off while it still sounds'] * bool(stops) + ['clipping found and learned with the sound'] * ('top' in fin) + ['the low end is not quite right, listen closely'] * bad
     o.tell(1., 'Done', done=file, note=', '.join(note)); print(file, f'{time.time() - o.t:.0f} s', note)
 if __name__ == '__main__':
     if sys.argv[1] == 'write':

@@ -17,8 +17,8 @@ def write(r, label, folder, at=80., fin={}, soft=20.):
     if two: o['version'] = 3; o['notes']['soft'] = dict(at=soft, d=R(quiet['B'][:, 1], 5), db=R(20 * np.log10(np.hypot(quiet['B'][:, 2], quiet['B'][:, 3]) + 1e-9), 5), lift=R(pad(quiet['duck']), 4), droop=R(quiet['droop']), noise=R(quiet['E'] - 10 * np.log10(O.WN)[:, None]))          # older versions of the plugin leave it alone
     q = {k: R(fin[k], 6) for k in ('top', 'rate', 'bits') if k in fin}
     if q: o['finish'] = q
-    if 'top' in q: start['clip'] = 7.5
-    if 'rate' in q: start['crunch'] = 50.
+    if 'top' in q: start['clip'] = 0.          # as in export.py
+    if 'rate' in q: start['crunch'] = 0.
     z = dict(r, n=min(r['n'], LEAD + int(.5 * SR))); top = q.get('top', .5); one = lambda p, seed: T.between(dict(two, n=z['n']), (at - p) / (at - soft), seed, two['own'] + .21 * (p - at), spread=SPREAD, turn=TURN) if two else O.hit(z, .21 * (p - at), seed, spread=SPREAD, bright=BRIGHT, turn=TURN); H = {p: [one(p, 9000 + 10 * p + i) for i in range(3)] for p in P}          # how loud it comes out, as in export.py
     L = [[R(np.mean([20 * np.log10(kweight(np.r_[(y if D == -6 else ceiling(y * 10 ** (D / 20), top))[LEAD - 90:], np.zeros(9000)]) + 1e-9) for y in H[p]]), 4) for p in P] for D in DRIVES]; pk = np.mean([np.abs(y).max() for y in H[100]])
     o['loudness'] = dict(drive=list(DRIVES), strength=list(P), db=L, full=R(L[0][-1] - 20 * np.log10(pk / .8), 4)); o['start'] = start; os.makedirs(folder, exist_ok=True); p = os.path.join(folder, label + '.blastdrum'); s = json.dumps(o, separators=(',', ':')); open(p, 'w').write(s); print(f'{label}: {len(B)} notes, {len(s) / 1e3:.0f} KB, rings {O.KT[nk - 1]:.1f} s, fades faster and faster by {r["droop"]:.1f}'); return p

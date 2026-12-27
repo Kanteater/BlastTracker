@@ -80,7 +80,7 @@ int main (int argc, char** argv)
         if ((l == 0 ? kick : snare).number > 0 && p.lane (l).drum != nullptr)
         {
             const auto& r = p.lane (l).drum->recipe; const auto rate = p.lane (l).sample->sampleRate;
-            check (std::abs (r.rate - rate) < 1.0 && p.lane (l).drum->text.contains ("crunch"), "lane " + juce::String (l + 1) + " knows the old sample rate: " + juce::String (r.rate, 0) + " Hz, and starts with Crunch up");
+            check (std::abs (r.rate - rate) < 1.0 && p.lane (l).drum->text.contains ("crunch"), "lane " + juce::String (l + 1) + " knows the old sample rate: " + juce::String (r.rate, 0) + " Hz");
         }
 
     // Drum against sample
