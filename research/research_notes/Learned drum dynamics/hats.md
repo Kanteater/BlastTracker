@@ -185,3 +185,11 @@ Three ways, learned from one real hit, against real hits they never heard (dB of
 - Not tried: a soft hit as well for closed hats. From the numbers above it would gain little.
 - **As the plugin plays them** (made by `make.py`, "struck at" 80 %, rule and variation as shipped), new equal hits / softer hits / the recording turned down: echo-free 1.5 / 3.0 / 3.2, Rusty closed 2.0 / 3.0 / 3.3, Unruly closed 2.3 / 3.4 / 3.0, Rusty tight 1.6 / 3.1 / 3.1, Unruly tight 1.8 / 2.6 / 2.1, SM tight (private test, played no part in the rule) 1.8 / 3.4 / 3.6. So on soft hits it is as close as the recording turned down, not closer; real equal hits are 1.0-1.4 apart.
 - Took 5 to 7 minutes each for .5-.8 s of sound with two being made at once and tests running; the song's .08 s hat (jmind.it, C-Hihat) 74 s, 0.9-1.6 dB from its sample.
+
+### The whoosh in the tail (26 December 2026)
+- **Heard by the user** on jmind's O-Hihat: "almost like phased or flanged swooshing sound", tail perhaps too long. The noise switched off in some bands and swelled up again in others between 250 and 500 ms.
+- **Why:** the loudness of a band at a moment was read over 33 samples in the high bands, which is mostly chance, and the noise filled every gap that reading left between notes and recording exactly.
+- **Now** (`hats_open.steady`, `around`): every reading looks as long as the knots are apart; the noise's *share* of the sound is evened out over time and neighbouring bands (in dB); notes may come up by 3 dB. A sample cut off while it still sounds: 36 dB down one knot past its end, 90 dB two knots past it (one-hit drums only).
+- Average course off, before / now: jmind 1.8 / .8 dB, dp open 1.5 / 1.1, Rusty .9 / .8, Unruly .9 / .8. Noise after 100 ms: jmind 26 / 17 %, dp 10 / 6 %. Two hits, softer real ones: splash 4.5 / 4.0, ride 2.9 / 2.6, crash 2.8 / 2.7, dp open 3.6 / 2.9.
+- **Tried and no good:** leaving out notes that fade much faster than the hat itself. The ringing lines then last less well than in the real one.
+- Page: `Open hats, steadier` (`open_hats_page.py`). `HatTest` needs a pair whose hiss really dies down when hit softly (splash: 3.5 to -11.3 dB; dp open doesn't: 4.1 to 2.5).

@@ -67,7 +67,7 @@ def make_hat(o, sample, at, label, folder, soft=None, soft_at=20.):
     def tell():
         o.tell(o.p + .3, 'Finding the notes of the soft hit' if o.p < .3 else 'Putting the two together')
         if os.path.exists(o.folder + '/cancel'): raise Stop
-    try: r = hats_two.two(x, y, tell=tell) if soft else hats_open.learn(x)
+    try: r = hats_two.two(x, y, tell=tell) if soft else hats_open.learn(x, stops=bool(stops))
     except ValueError: raise Fail('Nothing rings in ' + ('one of these samples' if soft else 'this sample. Try it as another kind of drum'))
     if os.path.exists(o.folder + '/cancel'): raise Stop
     i = re.sub(r'\W+', '_', label)[:40] + time.strftime('_%m%d_%H%M%S'); os.makedirs(OUT, exist_ok=True); np.save(OUT + i + '.npy', x); np.savez(OUT + i + '.npz', **r)

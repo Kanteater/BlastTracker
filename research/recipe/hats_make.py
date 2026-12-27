@@ -23,4 +23,4 @@ def write(r, label, folder, at=80., fin={}, soft=20.):
     L = [[R(np.mean([20 * np.log10(kweight(np.r_[(y if D == -6 else ceiling(y * 10 ** (D / 20), top))[LEAD - 90:], np.zeros(9000)]) + 1e-9) for y in H[p]]), 4) for p in P] for D in DRIVES]; pk = np.mean([np.abs(y).max() for y in H[100]])
     o['loudness'] = dict(drive=list(DRIVES), strength=list(P), db=L, full=R(L[0][-1] - 20 * np.log10(pk / .8), 4)); o['start'] = start; os.makedirs(folder, exist_ok=True); p = os.path.join(folder, label + '.blastdrum'); s = json.dumps(o, separators=(',', ':')); open(p, 'w').write(s); print(f'{label}: {len(B)} notes, {len(s) / 1e3:.0f} KB, rings {O.KT[nk - 1]:.1f} s, fades faster and faster by {r["droop"]:.1f}'); return p
 if __name__ == '__main__':
-    from drop import cut; a = sys.argv[1:]; x, fin, stops = cut(a[0], most=4.); write(T.two(x, cut(a[4], most=4.)[0]) if len(a) > 4 else O.learn(x), a[2], a[3], float(a[1]), fin, *map(float, a[5:6]))
+    from drop import cut; a = sys.argv[1:]; x, fin, stops = cut(a[0], most=4.); write(T.two(x, cut(a[4], most=4.)[0]) if len(a) > 4 else O.learn(x, stops=bool(stops)), a[2], a[3], float(a[1]), fin, *map(float, a[5:6]))

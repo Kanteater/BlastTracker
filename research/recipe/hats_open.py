@@ -12,6 +12,17 @@ def power(x, m):
     for b in range(30):
         y = np.fft.irfft(X * W_[b], n) ** 2; w = max(33, int(1.2 / BW[b] * SR)) | 1; cs = np.r_[0, np.cumsum(y)]; lo = np.maximum(at - w // 2, LEAD if w < 2000 else 0); hi = np.minimum(np.maximum(at + w // 2, lo + 33), n); o.append((cs[hi] - cs[lo]) / (hi - lo))
     return np.array(o)
+def steady(x, m):
+    """as power(), but every reading looks as long as the knots are apart. A short look at a high band is mostly chance"""
+    n = len(x); W_ = np.sqrt(shares(np.fft.rfftfreq(n, 1 / SR))); X = np.fft.rfft(x); o = []; at = np.minimum(LEAD + (KT[:m] * SR).astype(int), n - 1); e = np.r_[0, KT[1] / 2, np.sqrt(KT[2:m] * KT[1:m - 1]), KT[m - 1] * np.sqrt(KT[m - 1] / KT[m - 2])]; a, b = LEAD + (e[:-1] * SR).astype(int), LEAD + (e[1:] * SR).astype(int)
+    for k in range(30): y = np.fft.irfft(X * W_[k], n) ** 2; w = max(33, int(1.2 / BW[k] * SR)) | 1; cs = np.r_[0, np.cumsum(y)]; hi = np.minimum(np.maximum(b, at + w // 2), n); lo = np.minimum(np.minimum(a, np.maximum(at - w // 2, LEAD if w < 2000 else 0)), hi - 33); o.append((cs[hi] - cs[lo]) / (hi - lo))
+    return np.array(o)
+def smooth(v, knots, bands=0):
+    """v: bands x knots, evened out over the knots and over neighbouring bands, so many times"""
+    one = lambda q: np.convolve(np.pad(q, 1, 'edge'), (.25, .5, .25), 'valid')
+    for _ in range(knots): v = np.array([one(q) for q in v])
+    for _ in range(bands): v = np.array([one(q) for q in v.T]).T
+    return v
 _w = shares(np.fft.rfftfreq(16384, 1 / SR)); SPILL = _w @ _w.T / _w.shape[1] / _w.mean(1)[None]          # what band b hears when only band c plays (columns: c, at power 1)
 def unspill(P):
     """loudness the bands need so that together they give P: they overlap, and next to a loud band a quiet one would be counted twice"""
@@ -30,18 +41,20 @@ def most_heard(B, X, keep):
     """the notes that matter most: their energy after 50 ms, against what their band holds. Past the loudest 500 hats hardly change, only the driest one gets noisier"""
     if len(B) <= keep: return B
     e = (B[:, 2] ** 2 + B[:, 3] ** 2) * np.exp(-.1 * B[:, 1]) / (2 * B[:, 1]) / (X[np.clip(np.round(3 * np.log2(B[:, 0] / FC[0])), 0, 29).astype(int)].mean(1) + 1e-20); return B[np.sort(np.argsort(-e)[:keep])]
-def learn(x, most=20, bend=True, old=False, up=1.4, keep=1000):
+def learn(x, most=20, bend=True, old=False, up=2., keep=1000, stops=False):
+    """stops: the sample was cut off while it still sounded"""
     c = droop(x) if bend else 0.; g = droops(c, len(x)); m = int(np.searchsorted(KT, (len(x) - LEAD) / SR)); X = power(x, m); B = find(x / g, most=most)
     if not len(B): raise ValueError('nothing in this sound rings')
-    return around(x, most_heard(sizes(x / g, B), X, keep), c, X, m, old, up)
-def around(x, B, c, X=None, m=None, old=False, up=1.4):
+    return around(x, most_heard(sizes(x / g, B), X, keep), c, X, m, old, up, stops)
+def around(x, B, c, X=None, m=None, old=False, up=2., stops=False):
     """the notes B are settled: how loud they are over time, and the noise that fills up the rest"""
     g = droops(c, len(x)); m = m or int(np.searchsorted(KT, (len(x) - LEAD) / SR)); X = power(x, m) if X is None else X; y = play(B, len(x)) * g; Y = power(y, m); early = KT[:m] < T0          # before the notes were measured they may be too loud
     if old: duck = np.where(early, np.minimum(1, X / np.maximum(Y, 1e-20)), 1.); N = np.where(early, np.maximum(X - duck * Y, .02 * X), np.minimum(power(x - y, m), X))
-    else:          # the noise only fills up what the notes leave open. Where the notes ring too long they are turned down, where they fall short they come up by 1.5 dB at most
-        soft = lambda P: np.exp(np.array([np.convolve(np.pad(q, 1, 'edge'), (.25, .5, .25), 'valid') for q in np.log(P + 1e-20)])); Xs, Ys = np.where(early, X, soft(X)), np.where(early, Y, soft(Y)); duck = np.minimum(np.where(early, 1, up), Xs / np.maximum(Ys, 1e-20)); N = np.maximum(Xs - duck * Ys, np.where(early, .02, .003) * Xs)
+    else:          # the noise only fills up what the notes leave open, and how much of the sound it is may only change slowly: filling every gap exactly switched it on and off band by band, a whoosh. Where the notes ring too long they are turned down, where they fall short they come up by 3 dB at most
+        X, Y = steady(x, m), steady(y, m); soft = lambda P: np.where(early, P, np.exp(smooth(np.log(P + 1e-20), 1))); Xs, Ys = soft(X), soft(Y); share = np.exp(smooth(np.log(np.clip(1 - np.minimum(1, Ys * np.where(early, 1, up ** .5) / (Xs + 1e-20)), .005, 1)), 3, 1)); duck = np.minimum(up, (1 - share) * Xs / np.maximum(Ys, 1e-20)); N = np.maximum(Xs - duck * Ys, share * Xs)
     D = 10 * np.log10(duck + 1e-9); E = 10 * np.log10(unspill(N) + 1e-16)
-    if not old: E = onward(E, 10 * np.log10(X + 1e-16), m)
+    if not old: E = onward(E, 10 * np.log10(Xs + 1e-16), m)
+    if stops and E.shape[1] + 2 <= len(KT): D = np.pad(D, ((0, 0), (0, E.shape[1] - D.shape[1])), mode='edge'); D, E = (np.c_[v, v[:, -1:] + [-36., -90.]] for v in (D, E))          # it doesn't ring on much past the end of the sample
     return dict(B=B, duck=D, E=E, n=len(x), own=level(x), silent=X.max() * 1e-9, droop=c)
 from bands import level, table
 import numba
