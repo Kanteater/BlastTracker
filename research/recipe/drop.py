@@ -10,7 +10,7 @@ TYPICAL = dict(choke=.4, loud=.5, slide=0., amount=1.); LEAD = 441; SR = 44100
 def cut(p, down=60., most=.8):
     import soundfile as sf; from math import gcd; from scipy.signal import resample_poly, butter, sosfilt
     fin = {}; m = re.match(r'(.*\.it):(\d+)(?:@(.+))?$', p, re.I)
-    if m: import itsample; v, rate, note = itsample.as_heard(m.group(1), int(m.group(2)), m.group(3)); x, sr = itsample.held(v, rate), SR; fin.update(rate=rate, bits=8.); print(f'sample {m.group(2)} played as {itsample.NOTE(note)}: {rate:.0f} values a second')
+    if m: import itsample; v, rate, note = itsample.as_heard(m.group(1), int(m.group(2)), m.group(3)); x, sr = itsample.smooth(v, rate), SR; fin.update(rate=rate, bits=8.); print(f'sample {m.group(2)} played as {itsample.NOTE(note)}: {rate:.0f} values a second')
     else: x, sr = sf.read(p, always_2d=True); x = v = x.mean(1)
     g = gcd(sr, SR); x = resample_poly(x, SR // g, sr // g) if sr != SR else x; x = sosfilt(butter(2, 20, 'high', fs=SR, output='sos'), x); i = max(0, int(np.argmax(np.abs(x) > .05 * np.abs(x).max())) - 22); x = np.r_[np.zeros(LEAD), x][i:]; x[:LEAD // 2] *= np.linspace(0, 1, LEAD // 2)
     pin = np.abs(v) > .985 * np.abs(v).max(); pin[1:-1] &= pin[:-2] | pin[2:]; end = 20 * np.log10(np.abs(x[-int(.015 * SR):]).max() / np.abs(x).max() + 1e-9)          # flat tops: neighbours both at the ceiling

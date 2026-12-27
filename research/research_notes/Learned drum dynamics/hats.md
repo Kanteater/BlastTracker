@@ -193,3 +193,12 @@ Three ways, learned from one real hit, against real hits they never heard (dB of
 - Average course off, before / now: jmind 1.8 / .8 dB, dp open 1.5 / 1.1, Rusty .9 / .8, Unruly .9 / .8. Noise after 100 ms: jmind 26 / 17 %, dp 10 / 6 %. Two hits, softer real ones: splash 4.5 / 4.0, ride 2.9 / 2.6, crash 2.8 / 2.7, dp open 3.6 / 2.9.
 - **Tried and no good:** leaving out notes that fade much faster than the hat itself. The ringing lines then last less well than in the real one.
 - Page: `Open hats, steadier` (`open_hats_page.py`). `HatTest` needs a pair whose hiss really dies down when hit softly (splash: 3.5 to -11.3 dB; dp open doesn't: 4.1 to 2.5).
+
+### Tracker samples are learned smooth (27 December 2026)
+- **Heard by the user** on jmind's O-Hihat after the whoosh was gone: too much static noise throughout, much more above 6 kHz than the real one, which sounds "closed in".
+- **Why:** `drop.cut` gave the fitter the sample with every value held, as an old player does. That mirrors the sound above half its rate (8.5 kHz here). The plugin's own sample player draws straight lines between the values, and that is what the user compares with.
+- **Now** `itsample.smooth` does the same as the plugin. The held sound is what the Crunch knob adds, at 50 %.
+- Short samples (under 1 s): up to 48 notes per strip instead of 20, so less is left for the noise: 9 % after 100 ms (17 before).
+- Against the real one, by band from 500 Hz to 20 kHz: open within .7 dB (was up to 13 too loud above 14 kHz), closed within 1.2 dB up to 14 kHz (was 5 too loud at 11-14).
+- The two Znares, the jmind and demon kicks were still learned from the held version.
+- Page: `jmind hats` (`jmind_hats_page.py`), with spectrograms.

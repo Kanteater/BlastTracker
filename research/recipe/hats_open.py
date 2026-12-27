@@ -41,8 +41,9 @@ def most_heard(B, X, keep):
     """the notes that matter most: their energy after 50 ms, against what their band holds. Past the loudest 500 hats hardly change, only the driest one gets noisier"""
     if len(B) <= keep: return B
     e = (B[:, 2] ** 2 + B[:, 3] ** 2) * np.exp(-.1 * B[:, 1]) / (2 * B[:, 1]) / (X[np.clip(np.round(3 * np.log2(B[:, 0] / FC[0])), 0, 29).astype(int)].mean(1) + 1e-20); return B[np.sort(np.argsort(-e)[:keep])]
-def learn(x, most=20, bend=True, old=False, up=2., keep=1000, stops=False):
-    """stops: the sample was cut off while it still sounded"""
+def learn(x, most=None, bend=True, old=False, up=2., keep=1000, stops=False):
+    """stops: the sample was cut off while it still sounded. most: notes to look for per strip; in a short sample more of them pays off, less is left over for the noise"""
+    most = most or (48 if len(x) - LEAD < SR else 20)
     c = droop(x) if bend else 0.; g = droops(c, len(x)); m = int(np.searchsorted(KT, (len(x) - LEAD) / SR)); X = power(x, m); B = find(x / g, most=most)
     if not len(B): raise ValueError('nothing in this sound rings')
     return around(x, most_heard(sizes(x / g, B), X, keep), c, X, m, old, up, stops)

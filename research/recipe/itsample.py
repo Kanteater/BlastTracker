@@ -50,6 +50,7 @@ def as_heard(path, i, name=None):
             if k == i: c[t] += m
     n = [NOTE(k) for k in range(120)].index(name.upper()) if name else c.most_common(1)[0][0] if c else 60; return audio(d, S[i]), S[i]['rate'] * 2 ** ((n - 60) / 12), n
 def held(x, rate): return x[np.minimum((np.arange(int(len(x) * 44100 / rate)) * rate / 44100).astype(int), len(x) - 1)]
+def smooth(x, rate): t = np.arange(int((len(x) - 1) * 44100 / rate)) * rate / 44100; return np.interp(t, np.arange(len(x)), x)          # straight lines between the values, as the plugin plays a sample. Holding them adds a mirrored copy of the sound above half the rate: hiss that isn't in the sample. That is what the Crunch knob is for
 NOTE = lambda n: ('C-', 'C#', 'D-', 'D#', 'E-', 'F-', 'F#', 'G-', 'G#', 'A-', 'A#', 'B-')[n % 12] + str(n // 12)
 if __name__ == '__main__':
     d, S, I, use = read(sys.argv[1])

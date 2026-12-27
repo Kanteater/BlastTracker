@@ -54,7 +54,7 @@ def look(o, sample, copy, what='This sample'):
     """what to look at: the file, or for a sample of a tracker song (file.it:3) that sample the way the song plays it. Complains if there's nothing to learn from"""
     import soundfile as sf; heard = sample
     try:
-        if (t := re.match(r'(.*\.it):(\d+)$', sample, re.I)): import itsample; v, rate, _ = itsample.as_heard(t[1], int(t[2])); heard = o.folder + '/' + copy; sf.write(heard, itsample.held(v, rate), 44100, 'FLOAT')
+        if (t := re.match(r'(.*\.it):(\d+)$', sample, re.I)): import itsample; v, rate, _ = itsample.as_heard(t[1], int(t[2])); heard = o.folder + '/' + copy; sf.write(heard, itsample.smooth(v, rate), 44100, 'FLOAT')
         info = sf.info(heard); quiet = np.abs(sf.read(heard, always_2d=True)[0]).max() < 1e-4
     except Exception: raise Fail(('This' if what == 'This sample' else 'The soft') + " file can't be read as audio")
     if quiet: raise Fail(what + ' is silent')
