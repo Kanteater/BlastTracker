@@ -105,6 +105,12 @@ public:
     juce::File laneDrumFile (int lane) const;                     // where it is now, or no file
     bool saveLaneDrum (int lane, const juce::File& file);         // the drum with the knobs as they are now
     void resetLaneDrum (int lane);                                // knobs back to where the drum starts
+    // Each lane plays through Main (0) or one of the extra outputs (1 - kLaneOutputs), so it can have its own track in the DAW.
+    void setLaneOutput (int lane, int output);
+    void separateOutputs (bool separate);                         // every lane on its own output, or all on Main
+    bool hasLaneOutputs() const { return getBusCount (false) > 1; }   // not in the standalone app
+    bool outputReady (int output) const { const auto* b = getBus (false, output); return b != nullptr && b->isEnabled(); }
+
     void hitLane (int lane, int vol);                             // play it once
     void compareLane (int lane, bool playSample);                 // the lane's sample instead of its drum, or back
 
@@ -144,6 +150,7 @@ public:
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
+    static BusesProperties outputBuses();
     void makeDefaultSong();
     void showSong (pt::Song&& s, int pattern);   // after undo and redo
     void setLaneSample (int lane, std::unique_ptr<pt::SampleData> s);

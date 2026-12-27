@@ -19,6 +19,7 @@ namespace pt
 {
 constexpr int kMaxLanes     = 16;   // model limit (IT itself allows 64 channels)
 constexpr int kDefaultLanes = 8;
+constexpr int kLaneOutputs  = 8;    // stereo outputs besides Main, for separate tracks in the DAW
 constexpr int kMaxRows      = 200;  // IT allows 1..200 rows per pattern
 constexpr int kMaxPatterns  = 200;  // IT allows 200 patterns
 constexpr int kMaxOrders    = 256;

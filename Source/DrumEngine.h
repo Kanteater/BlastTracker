@@ -1222,10 +1222,17 @@ public:
         }
     }
 
-    void render (float* L, float* R, int num, const float* laneL, const float* laneR)
+    // outs: for every lane its L and R (may be null) and their gains gl and gr.
+    template <typename Out>
+    void render (const Out* outs, int start, int num)
     {
         if (num <= 0) return;
-        for (auto& v : voices) if (v.active) v.render (L, R, num, laneL[v.lane], laneR[v.lane]);
+        for (auto& v : voices)
+            if (v.active)
+            {
+                const auto& o = outs[v.lane];
+                v.render (o.L + start, o.R != nullptr ? o.R + start : nullptr, num, o.gl, o.gr);
+            }
     }
 
     int playing() const { int n = 0; for (auto& v : voices) n += v.active; return n; }
