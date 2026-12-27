@@ -8,7 +8,8 @@ codes `Ptrk`/`Manu`, the C++ class names, the repo folder, and the saved-state
 root tag `PIGTrackerState`. Direction: apply real drums' dynamics to novel and
 impossible sounds (see bot2's playbook). The full .it tracker will be
 BlastTracker II (libopenmpt). All planned features, with where each one stands:
-`notes/FEATURES.md`.
+`notes/FEATURES.md`. How a drum is made from a sample, step by step:
+`notes/DRUM_MANUAL.md` (with a PDF beside it; keep both up to date).
 
 ## Core idea: one pattern, three views
 
