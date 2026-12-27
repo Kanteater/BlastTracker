@@ -135,6 +135,10 @@ BlastTracker II (libopenmpt). All planned features, with where each one stands:
 - **Closed hats** are ordinary recipes of tones and noise (`fit.py`), with `kind` "closed hat" and a behaviour of their own
   (`behave.py`). `DrumMaker::kinds()` lists the menu; `Snare`, `Tom`, `ClosedHat` and `OpenHat` are places in it. Test:
   `run_closed_hat_test.sh`, checked against real hats by `closed_page.py`.
+- **Outputs:** bus 0 is Main, then `kLaneOutputs` (8) stereo ones, "Out 1" and so on (`outputBuses()`), all on from the start; the standalone
+  app only has Main. `Lane::output` (0 = Main) is saved with the project; older projects are on Main. `processBlock` gives both players a
+  `LaneOut` per lane. An output the host has switched off becomes Main, so no lane goes missing. Tests: `run_outputs_test.sh`, and
+  `run_vst3_outputs.sh`, which opens the installed VST3 the way a DAW does.
 - **Toms** are ordinary recipes too, `kind` "tom". Their file's `behaviour` says five more things, which any drum could use:
   `free` (dB by which every overtone goes its own way), `drop` (how the pitch drop follows the strength), `curve` (the tone
   changes fast right under a hard hit, `Recipe::felt()`), `tail` (how slowly tones may fade after the learned part) and `main`

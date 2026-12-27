@@ -31,7 +31,7 @@ namespace
 
 //==============================================================================
 PIGTrackerAudioProcessor::PIGTrackerAudioProcessor()
-    : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
+    : AudioProcessor (outputBuses()),
       params (*this, nullptr, "Params", createLayout())
 {
     formats.registerBasicFormats();
@@ -62,6 +62,28 @@ PIGTrackerAudioProcessor::PIGTrackerAudioProcessor()
     // The standalone app has no host to follow, so start on our own clock.
     if (wrapperType == wrapperType_Standalone)
         if (auto* prm = params.getParameter ("sync")) prm->setValueNotifyingHost (0.0f);
+}
+
+// Main, and for a DAW a few more, so lanes can have tracks of their own. The standalone app only has the speakers.
+juce::AudioProcessor::BusesProperties PIGTrackerAudioProcessor::outputBuses()
+{
+    auto b = BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true);
+    if (juce::PluginHostType::getPluginLoadedAs() != wrapperType_Standalone)
+        for (int i = 1; i <= pt::kLaneOutputs; ++i)
+            b = b.withOutput ("Out " + juce::String (i), juce::AudioChannelSet::stereo(), true);
+    return b;
+}
+
+void PIGTrackerAudioProcessor::setLaneOutput (int lane, int output)
+{
+    if (lane < 0 || lane >= pt::kMaxLanes) return;
+    const juce::SpinLock::ScopedLockType sl (lock);
+    lanes[(size_t) lane].output = juce::jlimit (0, pt::kLaneOutputs, output);
+}
+
+void PIGTrackerAudioProcessor::separateOutputs (bool separate)
+{
+    for (int l = 0; l < pt::kMaxLanes; ++l) setLaneOutput (l, separate && l < numActiveLanes ? l % pt::kLaneOutputs + 1 : 0);
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout PIGTrackerAudioProcessor::createLayout()
@@ -144,7 +166,10 @@ void PIGTrackerAudioProcessor::prepareToPlay (double sampleRate, int)
 bool PIGTrackerAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 {
     const auto& out = layouts.getMainOutputChannelSet();
-    return out == juce::AudioChannelSet::stereo() || out == juce::AudioChannelSet::mono();
+    if (out != juce::AudioChannelSet::stereo() && out != juce::AudioChannelSet::mono()) return false;
+    for (int i = 1; i < layouts.outputBuses.size(); ++i)          // the others are stereo or off
+        if (! layouts.outputBuses.getReference (i).isDisabled() && layouts.outputBuses.getReference (i) != juce::AudioChannelSet::stereo()) return false;
+    return true;
 }
 
 // Which pattern is playing at this beat, and where does it start and end?
@@ -338,25 +363,43 @@ void PIGTrackerAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
         for (int j = i; j > 0 && triggers[(size_t) j].offset < triggers[(size_t) j - 1].offset; --j)
             std::swap (triggers[(size_t) j], triggers[(size_t) j - 1]);
 
-    // Lane gains for this block: volume and balance-style pan (centre = unity).
-    float gl[pt::kMaxLanes], gr[pt::kMaxLanes];
+    // Where each lane goes, with its volume and balance-style pan (centre = unity). An output the host has switched off, or doesn't have, becomes Main, so no lane goes missing.
+    pt::LaneOut outs[pt::kMaxLanes];
+    auto channelsOf = [&] (int bus, pt::LaneOut& o)
+    {
+        const auto* b = getBus (false, bus);
+        if (b == nullptr || ! b->isEnabled()) return false;
+        const int first = getChannelIndexInProcessBlockBuffer (false, bus, 0), count = b->getNumberOfChannels();
+        if (count < 1 || first < 0 || first + count > buffer.getNumChannels()) return false;
+        o.L = buffer.getWritePointer (first);
+        o.R = count > 1 ? buffer.getWritePointer (first + 1) : nullptr;
+        return true;
+    };
+    pt::LaneOut mainOut;
+    if (! channelsOf (0, mainOut))
+    {
+        if (buffer.getNumChannels() == 0) return;
+        mainOut.L = buffer.getWritePointer (0);
+        mainOut.R = buffer.getNumChannels() > 1 ? buffer.getWritePointer (1) : nullptr;
+    }
     const float master = juce::Decibels::decibelsToGain (pMaster->load(), -48.0f);
     for (int l = 0; l < pt::kMaxLanes; ++l)
     {
         const float g = master * juce::Decibels::decibelsToGain (pVol[(size_t) l]->load(), -48.0f);
         const float pan = pPan[(size_t) l]->load();
-        gl[l] = g * juce::jmin (1.0f, 1.0f - pan);
-        gr[l] = g * juce::jmin (1.0f, 1.0f + pan);
+        auto& o = outs[l];
+        if (const int own = lanes[(size_t) l].output; own == 0 || ! channelsOf (own, o)) o = mainOut;
+        o.gl = g * juce::jmin (1.0f, 1.0f - pan);
+        o.gr = g * juce::jmin (1.0f, 1.0f + pan);
+        if (o.R == nullptr) o.gl = 0.5f * (o.gl + o.gr);
     }
-    if (buffer.getNumChannels() == 1)
-        for (int l = 0; l < pt::kMaxLanes; ++l) gl[l] = 0.5f * (gl[l] + gr[l]);
 
     int pos = 0;
     auto renderTo = [&] (int end)
     {
         if (end <= pos) return;
-        sampler.render (buffer, pos, end - pos, gl, gr);
-        drums.render (buffer.getWritePointer (0, pos), buffer.getNumChannels() > 1 ? buffer.getWritePointer (1, pos) : nullptr, end - pos, gl, gr);
+        sampler.render (outs, pos, end - pos);
+        drums.render (outs, pos, end - pos);
         pos = end;
     };
     for (int i = 0; i < numTriggers; ++i)
@@ -982,6 +1025,7 @@ void PIGTrackerAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
         t.setProperty ("colour", ln.colour.toString(), nullptr);
         t.setProperty ("midiNote", ln.midiNote, nullptr);
         t.setProperty ("choke", ln.chokeGroup, nullptr);
+        t.setProperty ("output", ln.output, nullptr);
         if (ln.sample != nullptr)
         {
             t.setProperty ("file", ln.sample->file.getFullPathName(), nullptr);
@@ -1048,6 +1092,7 @@ void PIGTrackerAudioProcessor::setStateInformation (const void* data, int sizeIn
             ln.colour     = juce::Colour::fromString (t.getProperty ("colour", ln.colour.toString()).toString());
             ln.midiNote   = juce::jlimit (0, 127, (int) t.getProperty ("midiNote", ln.midiNote));
             ln.chokeGroup = juce::jlimit (0, 16, (int) t.getProperty ("choke", ln.chokeGroup));
+            setLaneOutput (l, (int) t.getProperty ("output", 0));
 
             const juce::String path = t.getProperty ("file").toString();
             const int builtIn = t.getProperty ("builtIn", l % pt::kit::kNumSounds);

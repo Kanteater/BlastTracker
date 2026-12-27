@@ -110,6 +110,9 @@ sample both happen in the plugin.
 - Any grid (16ths, 32nds, triplets), and changing it keeps your timing
 - Volume per step, note delay, retrigger, note cut and note off
 - Follows REAPER's tempo and position, or runs on its own. F5 to F8 for play and stop, or `\` for both on one key when Sync is off (it goes on from where it stopped; Shift+`\` starts from the top)
+- **Outputs for separate tracks:** Main plus 8 stereo outputs, so every drum can have its own track and effects in REAPER. Each lane
+  goes to Main or to any of the 8, and lanes can share one. The Outputs button separates them all in one click. Volume, pan and the
+  master volume still apply. Not in the standalone app, which has no tracks
 - MIDI in, with the usual drum notes. The closed hat cuts off the open hat
 - VST3, AU and a standalone app
 
@@ -122,7 +125,6 @@ sample both happen in the plugin.
 | **Take number** | A new performance of the same part, like recording another take | Idea |
 | **Fresh every time** | A switch for jamming: new variation on every play | Idea |
 | **Knob changes per step** | A different pitch drop or clipping on one hit, through a tracker effect | Idea |
-| **Multi-out** | Each lane to its own REAPER track | Agreed |
 | **MIDI out** | Drive other plugins with BlastTracker's patterns | Agreed |
 | **Switch patterns by MIDI note** | Change patterns live or from a REAPER track | Agreed |
 | **Swing and humanize** | Loosens the timing and strength of hits | Agreed |

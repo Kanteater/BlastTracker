@@ -27,6 +27,7 @@ struct Lane
     juce::Colour colour;
     int midiNote   = 36;
     int chokeGroup = 0;                // 0 = none
+    int output     = 0;                // 0 = Main, else 1 - kLaneOutputs
     std::unique_ptr<SampleData> sample;
     std::unique_ptr<DrumData> drum;    // if there is one, the lane plays it instead of the sample
     bool playSample = false;           // unless this is on, to compare the two
@@ -34,6 +35,9 @@ struct Lane
 
     const DrumData* playingDrum() const { return playSample ? nullptr : drum.get(); }
 };
+
+// Where each lane's sound goes in this block: the left and right channel of its output (right may be missing) and its gains.
+struct LaneOut { float* L = nullptr; float* R = nullptr; float gl = 1.0f, gr = 1.0f; };
 
 struct Trigger
 {
@@ -91,14 +95,9 @@ public:
         free->gain   = gain;
     }
 
-    // laneL/laneR: per-lane output gains for this block (volume and pan).
-    void render (juce::AudioBuffer<float>& out, int start, int num,
-                 const float* laneL, const float* laneR)
+    void render (const LaneOut* outs, int start, int num)
     {
         if (num <= 0) return;
-        float* L = out.getWritePointer (0, start);
-        float* R = out.getNumChannels() > 1 ? out.getWritePointer (1, start) : nullptr;
-
         for (auto& v : voices)
         {
             if (! v.active) continue;
@@ -106,7 +105,10 @@ public:
             const int len = buf.getNumSamples();
             const float* s0 = buf.getReadPointer (0);
             const float* s1 = buf.getNumChannels() > 1 ? buf.getReadPointer (1) : s0;
-            const float gl = v.gain * laneL[v.lane], gr = v.gain * laneR[v.lane];
+            const auto& o = outs[v.lane];
+            float* const L = o.L + start;
+            float* const R = o.R != nullptr ? o.R + start : nullptr;
+            const float gl = v.gain * o.gl, gr = v.gain * o.gr;
 
             for (int i = 0; i < num; ++i)
             {

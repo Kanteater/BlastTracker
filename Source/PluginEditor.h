@@ -64,6 +64,7 @@ private:
     juce::ToggleButton songModeButton { "Song mode" };
     juce::Slider bpmSlider;
     juce::Slider masterSlider;
+    juce::TextButton outputsButton { "Outputs" };
     juce::Label bpmLabel, posLabel, statusLabel;
     // Attachments must be declared after the controls they attach to (destroyed first).
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> playA, syncA, songA;
@@ -105,6 +106,7 @@ private:
     void openRoll (int row, int lane);   // the piano roll at this place
     void refreshEntrySettings();
     void selectLane (int lane);
+    void showOutputs();                  // which lane goes to which output
     void fitPanel (int heightBefore);
     int panelHeight() const { return proc.panelOpen ? drumPanel.wantedHeight() : 0; }
 
